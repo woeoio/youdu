@@ -2,7 +2,7 @@ package youdu
 
 import (
 	"fmt"
-	"strconv"
+	"vidii"
 
 	"github.com/jmoiron/sqlx"
 
@@ -40,13 +40,15 @@ func (o *Sso) SaveSecret(secret string) error {
 		return fmt.Errorf("有度数据库测试失败：%s", err.Error())
 	}
 	// 构造新的 auth 数据，o.Server 值是个url，可能是 https/http 请提取出域名和端口号
-
-	port, _ := strconv.Atoi(o.YouduDBPort)
+	urlObj, err := vidii.Http.ParseURL(o.Server)
+	if err != nil {
+		return fmt.Errorf("URL解析失败：%s", err.Error())
+	}
 	newAuth := table_t_trust{
 		Buin:    o.Buin,
 		Secret:  secret,
-		Dnshost: o.YouduDBServer,
-		Dnsport: port + 222,
+		Dnshost: urlObj.Domain,
+		Dnsport: urlObj.Port,
 	}
 	// 查询是否存在该 secret 的数据
 	var auth table_t_trust
