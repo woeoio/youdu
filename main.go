@@ -8,6 +8,7 @@ type Sso struct {
 	Desc            string
 	Server          string
 	Buin            int
+	Secret          string
 	YouduDBServer   string
 	YouduDBPort     string
 	YouduDBUser     string

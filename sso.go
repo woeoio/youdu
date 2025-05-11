@@ -1,7 +1,9 @@
 package youdu
 
 import (
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"vidii"
 
 	"github.com/jmoiron/sqlx"
@@ -17,9 +19,9 @@ type table_t_trust struct {
 	Dnsport int    `db:"dnsport"`
 }
 
-func (o *Sso) SaveSecret(secret string) error {
+func (o *Sso) SaveSecret() error {
 	// 向mysql的 emoa_auth 库 t_trust 表写入 secret
-	if secret == "" {
+	if o.Secret == "" {
 		return fmt.Errorf("secret不能为空")
 	}
 	// 数据库连接配置
@@ -46,13 +48,13 @@ func (o *Sso) SaveSecret(secret string) error {
 	}
 	newAuth := table_t_trust{
 		Buin:    o.Buin,
-		Secret:  secret,
+		Secret:  o.Secret,
 		Dnshost: urlObj.Domain,
 		Dnsport: urlObj.Port,
 	}
 	// 查询是否存在该 secret 的数据
 	var auth table_t_trust
-	err = db.Get(&auth, "SELECT * FROM t_trust WHERE secret = ?", secret)
+	err = db.Get(&auth, "SELECT * FROM t_trust WHERE secret = ?", o.Secret)
 	if err != nil {
 		// return fmt.Errorf("查询SSO密钥数据失败：%s", err.Error())
 		// 执行插入操作
@@ -78,4 +80,47 @@ func (o *Sso) SaveSecret(secret string) error {
 	}
 
 	return nil
+}
+
+func (o *Sso) GetToken(userId string) (string, error) {
+	// 参数验证
+	if userId == "" {
+		return "", fmt.Errorf("userId不能为空")
+	}
+
+	// 构造请求URL
+	url := fmt.Sprintf("%s/v3/api/jginfo/getloginkey?secret=%s&account=%s",
+		o.Server,
+		o.Secret,
+		userId)
+
+	// 发送GET请求
+	resp, err := http.Get(url)
+	if err != nil {
+		return "", fmt.Errorf("请求登录key失败：%s", err.Error())
+	}
+	defer resp.Body.Close()
+
+	// 解析响应
+	type ResponseData struct {
+		Status struct {
+			Code      int    `json:"code"`
+			Message   string `json:"message"`
+			CreatedAt string `json:"createdAt"`
+		} `json:"status"`
+		Token string `json:"token"`
+	}
+
+	var result ResponseData
+	err = json.NewDecoder(resp.Body).Decode(&result)
+	if err != nil {
+		return "", fmt.Errorf("解析响应数据失败：%s", err.Error())
+	}
+
+	// 检查响应状态
+	if result.Status.Code != 0 {
+		return "", fmt.Errorf("获取Token失败：%s", result.Status.Message)
+	}
+
+	return fmt.Sprintf("imlogin://ssologin?token=%s", result.Token), nil
 }
