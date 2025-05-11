@@ -4,6 +4,15 @@ type tools struct {
 	Desc string
 }
 
+type Sso struct {
+	Desc            string
+	Server          string
+	Buin            int
+	YouduDBServer   string
+	YouduDBPort     string
+	YouduDBUser     string
+	YouduDBPassword string
+}
 type Appmsg struct {
 	Desc          string
 	Server        string
