@@ -84,23 +84,23 @@ func (o *tools) ApiRequest(
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("读取响应body失败: %v", err)
+		return nil, fmt.Errorf("有度已返回：读取响应body失败: %v", err)
 	}
 
 	var result model.UniApiResponse
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("解析响应数据失败: %v", err)
+		return nil, fmt.Errorf("有度已返回：解析响应数据失败: %v | %s", err, string(body))
 	}
 
 	if result.ErrCode != 0 {
-		return nil, fmt.Errorf("API请求失败: %s | %s", result.ErrMsg, postBody)
+		return nil, fmt.Errorf("有度已返回：API请求失败: %s | %s", result.ErrMsg, postBody)
 	}
 	// 判断是否有返回的密文字段
 	if result.Encrypt != "" {
 		// 解密返回的密文
 		decrypt, err := Tools.AesDecrypt(result.Encrypt, aesKey, appId)
 		if err != nil {
-			return nil, fmt.Errorf("解密返回的密文失败: %v", err)
+			return nil, fmt.Errorf("有度已返回：解密返回的密文失败: %v", err)
 		}
 		// 返回解密后的数据
 		return decrypt.Data, nil
