@@ -7,15 +7,15 @@ import (
 )
 
 const (
-	API_PATH_USER_CREATE     string = "/cgi/user/create"
-	API_PATH_USER_UPDATE     string = "/cgi/user/update"
-	API_PATH_USER_UPDATE_POS string = "/cgi/user/positionupdate"
-	API_PATH_USER_DELETE     string = "/cgi/user/delete"
-	API_PATH_USER_INFO       string = "/cgi/user/get"
-	API_PATH_DEPT_USERS      string = "/cgi/user/simplelist"         //获取部门用户
-	API_PATH_USER_STATE      string = "/cgi/user/enable/stateupdate" //修改用户激活状态
-	API_PATH_USER_QUIT       string = "/cgi/user/quit"               //用户离职
-	API_PATH_USER_RESTORE    string = "/cgi/user/restore"            //用户复职
+	API_PATH_USER_CREATE         string = "/cgi/user/create"
+	API_PATH_USER_UPDATE         string = "/cgi/user/update"
+	API_PATH_USER_UPDATE_POS     string = "/cgi/user/positionupdate"
+	API_PATH_USER_UPDATE_STATE   string = "/cgi/user/enable/stateupdate" //修改用户激活状态
+	API_PATH_USER_UPDATE_QUIT    string = "/cgi/user/quit"               //用户离职
+	API_PATH_USER_UPDATE_RESTORE string = "/cgi/user/restore"            //用户复职
+	API_PATH_USER_DELETE         string = "/cgi/user/delete"
+	API_PATH_USER_INFO           string = "/cgi/user/get"
+	API_PATH_DEPT_USERS          string = "/cgi/user/simplelist" //获取部门用户
 )
 
 // 创建用户(好像有bug: userid 如果已经存在,会被覆盖,但名字没覆盖掉)
@@ -96,7 +96,7 @@ func (c *Org) DeptUsersListGet(id string) (*model.DepartmentUserList, error) {
 
 // 更新用户激活状态,支持多个用户,用户状态（-1：禁用，1：已授权，0：未激活）
 func (c *Org) UserUpdateState(state int, userIds ...string) error {
-	api := API_PATH_USER_UPDATE_POS
+	api := API_PATH_USER_UPDATE_STATE
 	// 检查用户Id是否为空
 	if len(userIds) == 0 {
 		return fmt.Errorf("用户ID不能为空")
@@ -122,7 +122,7 @@ func (c *Org) UserUpdateState(state int, userIds ...string) error {
 
 // 用户离职,支持多个用户 ,最多支持1000个
 func (c *Org) UserQuit(buin int, userIds ...string) error {
-	api := API_PATH_USER_UPDATE_POS
+	api := API_PATH_USER_UPDATE_QUIT
 	// 检查用户Id是否为空
 	if len(userIds) == 0 {
 		return fmt.Errorf("用户ID不能为空")
@@ -141,7 +141,7 @@ func (c *Org) UserQuit(buin int, userIds ...string) error {
 
 // 用户复职,成员账号, 与 gid 二选一 （服务端版本要求 >=v2023.3.1，低版本请联系技术支持
 func (c *Org) UserRestore(buin int, gid int, userId string) error {
-	api := API_PATH_USER_UPDATE_POS
+	api := API_PATH_USER_UPDATE_RESTORE
 	// 检查用户Id是否为空
 	if userId == "" && gid == 0 {
 		return fmt.Errorf("用户ID和Gid不能同时为空")
