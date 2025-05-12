@@ -82,7 +82,7 @@ func (o *Sso) SaveSecret() error {
 	return nil
 }
 
-func (o *Sso) GetToken(userId string) (string, error) {
+func (o *Sso) GetLoginLink(userId string) (string, error) {
 	// 参数验证
 	if userId == "" {
 		return "", fmt.Errorf("userId不能为空")

@@ -17,7 +17,7 @@ func TestyouduDB() {
 		fmt.Println("测试有度数据库失败：" + err.Error())
 		return
 	}
-	token, err := sso.GetToken("vi")
+	token, err := sso.GetLoginLink("vi")
 	if err != nil {
 		fmt.Println("测试有度数据库失败：" + err.Error())
 		return
