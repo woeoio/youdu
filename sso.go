@@ -111,9 +111,14 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 		Token string `json:"token"`
 	}
 
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("请求返回失败状态：%s", resp.Status)
+	}
+
 	var result ResponseData
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	if err != nil {
+		// 可能返回空body
 		return "", fmt.Errorf("解析响应数据失败：%s", err.Error())
 	}
 
