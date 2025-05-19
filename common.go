@@ -89,7 +89,7 @@ func (o *tools) ApiRequest(
 
 	var result model.UniApiResponse
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("有度已返回：解析响应数据失败: %v | %s", err, string(body))
+		return nil, fmt.Errorf("有度已返回：解析响应数据失败: %v | %s | %s", err, string(body), postBody)
 	}
 
 	if result.ErrCode != 0 {
