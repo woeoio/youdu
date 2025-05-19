@@ -161,3 +161,24 @@ func (c *Org) UserRestore(buin int, gid int, userId string) error {
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
+
+/************************************************************/
+func (c *Org) UserSave(user model.UserInfo) error {
+	// 查询用户是否已经存在
+	if _, err := c.UserInfoGet(user.UserId); err == nil {
+		if err := c.UserUpdate(user); err != nil {
+			return fmt.Errorf("更新用户资料失败：%s", err.Error())
+		}
+		// resState := "(状态已更新)"
+		if err := c.UserUpdateState(user.EnableState, user.UserId); err != nil {
+			// resState = "(状态未更新)"
+		}
+		// vidii.ResponsePack(c, 0, "更新用户成功："+ydUser.UserId+resState)
+	} else {
+		// 创建用户
+		if err := c.UserCreate(user); err != nil {
+			return fmt.Errorf("创建用户失败: %s", err.Error())
+		}
+	}
+	return nil
+}

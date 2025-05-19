@@ -3,6 +3,7 @@ package youdu
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"youdu/model"
 )
 
@@ -103,5 +104,20 @@ func (c *Org) DepartmentSortUpdate(data model.DepartmentSort) error {
 	api := API_PATH_DEPT_SORT
 
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	return err
+}
+
+/************************************************************/
+
+func (c *Org) DepartmentSave(dept model.DepartmentInfo) error {
+	// // 查询部门是否已经存在
+	_, err := c.DepartmentCreate(dept)
+	// 如果包含 the dept-id already exists 字符就调用更新接口
+	if err != nil {
+		if strings.Contains(err.Error(), "the dept-id already exists") {
+			err = c.DepartmentUpdate(dept)
+			// fmt.Println("更新部门资料成功")
+		}
+	}
 	return err
 }
