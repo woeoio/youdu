@@ -1,6 +1,7 @@
 package youdu
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -94,8 +95,16 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 		o.Secret,
 		userId)
 
+	// 忽略证书
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	}
+	client := &http.Client{
+		Transport: tr,
+	}
+
 	// 发送GET请求
-	resp, err := http.Get(url)
+	resp, err := client.Get(url)
 	if err != nil {
 		return "", fmt.Errorf("请求登录key失败：%s", err.Error())
 	}
