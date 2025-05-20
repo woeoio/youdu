@@ -1,6 +1,7 @@
 package youdu
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -35,6 +36,13 @@ func (o *tools) ApiRequest(
 	if strings.Contains(apiPath, "?") {
 		span = "&"
 	}
+	// 忽略ssl
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	}
+	client := &http.Client{
+		Transport: tr,
+	}
 	// 构造请求地址
 	url := fmt.Sprintf("%s%s%saccessToken=%s", apiServer, apiPath, span, accessToken)
 	var resp *http.Response
@@ -42,7 +50,7 @@ func (o *tools) ApiRequest(
 	var postBody string
 	// 如果 data 是 nil 就用 GET 请求
 	if data == nil {
-		resp, respErr = http.Get(url)
+		resp, respErr = client.Get(url)
 		postBody = fmt.Sprintf("GET %s", url)
 	} else {
 		// 将消息转换为JSON
@@ -68,7 +76,7 @@ func (o *tools) ApiRequest(
 		if err != nil {
 			return nil, fmt.Errorf("请求数据序列化失败: %v", err)
 		}
-		resp, respErr = http.Post(
+		resp, respErr = client.Post(
 			url,
 			"application/json",
 			strings.NewReader(string(reqData)),

@@ -1,6 +1,7 @@
 package youdu
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -97,8 +98,16 @@ func (o *tools) GetAccessToken(apiServer string, buin int, appId string, encoded
 		return "", fmt.Errorf("序列化请求数据失败: %v", err)
 	}
 
+	// 忽略ssl
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+	}
+	client := &http.Client{
+		Transport: tr,
+	}
+
 	// 发送POST请求
-	resp, err := http.Post(
+	resp, err := client.Post(
 		fmt.Sprintf("%s/cgi/gettoken", apiServer),
 		"application/json",
 		strings.NewReader(string(reqData)),
