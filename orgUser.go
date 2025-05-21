@@ -78,8 +78,8 @@ func (c *Org) UserInfoGet(id string) (*model.UserInfo, error) {
 }
 
 // 获取用户资料
-func (c *Org) DeptUsersListGet(id string) (*model.DepartmentUserList, error) {
-	api := fmt.Sprintf("%s?userId=%s", API_PATH_DEPT_USERS, id)
+func (c *Org) DeptUsersListGet(deptId string) (*model.DepartmentUserList, error) {
+	api := fmt.Sprintf("%s?deptId=%s", API_PATH_DEPT_USERS, deptId)
 	var userList model.DepartmentUserList
 
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
@@ -180,5 +180,53 @@ func (c *Org) UserSave(user model.UserInfo) error {
 			return fmt.Errorf("创建用户失败: %s", err.Error())
 		}
 	}
+	return nil
+}
+
+// DeptClear 递归清空部门及其子部门下的所有成员，并删除部门
+func (c *Org) DeptClear(deptId int) error {
+	// 获取部门列表
+	deptList, err := c.DepartmentListGet(deptId)
+	if err != nil {
+		return fmt.Errorf("获取部门列表失败: %v", err)
+	}
+
+	// 遍历部门列表
+	for _, dept := range deptList.DeptList {
+		// 获取当前部门下的用户列表
+		userList, err := c.DeptUsersListGet(fmt.Sprintf("%d", dept.Id))
+		if err != nil {
+			return fmt.Errorf("获取部门[%d]用户列表失败: %v", dept.Id, err)
+		}
+
+		// 删除当前部门下的所有用户
+		for _, user := range userList.UserList {
+			if err := c.UserDelete(user.UserID); err != nil {
+				return fmt.Errorf("删除用户[%s]失败: %v", user.UserID, err)
+			}
+			fmt.Printf("删除用户[%s]成功\n", user.UserID)
+		}
+
+		// 递归处理子部门，除了id为0的根部门，和当前部门
+		if dept.Id != 0 {
+			if dept.Id == deptId {
+				fmt.Printf("等待删除部门[%d]\n", dept.Id)
+				continue
+			}
+			if err := c.DeptClear(dept.Id); err != nil {
+				return err
+			}
+		}
+
+		// 删除当前部门，除了id为0的根部门
+		if deptId != 0 {
+			if err := c.DepartmentDelete(dept.Id); err != nil {
+				return fmt.Errorf("删除部门[%d]失败: %v", dept.Id, err)
+			}
+			fmt.Printf("删除部门[%d]成功\n", dept.Id)
+		}
+
+	}
+
 	return nil
 }
