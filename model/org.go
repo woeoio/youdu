@@ -82,3 +82,28 @@ type DepartmentSort struct {
 	Id           int `json:"id"`           // 需要排序部门ID
 	BehindDeptId int `json:"behindDeptId"` // 排在那个部门的后面、传入这个部门的ID即可、0代表系统默认在目录结构的第一位
 }
+
+// GroupInfo 群信息结构体
+type GroupInfo struct {
+	Id      string        `json:"id"`      // 群ID
+	Name    string        `json:"name"`    // 群名称
+	Members []GroupMember `json:"members"` // 群成员列表
+}
+
+// GroupMember 群成员信息结构体
+type GroupMember struct {
+	Account string `json:"account"` // 用户账号
+	Name    string `json:"name"`    // 用户名称
+	Mobile  string `json:"mobile"`  // 手机号码
+}
+
+// GroupList 群列表结构体
+type GroupList struct {
+	GroupList []GroupListItem `json:"groupList"` // 群列表
+}
+
+// GroupListItem 群列表项结构体
+type GroupListItem struct {
+	Id   string `json:"id"`   // 群ID
+	Name string `json:"name"` // 群名称
+}
