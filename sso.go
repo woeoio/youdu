@@ -136,5 +136,5 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 		return "", fmt.Errorf("获取Token失败：%s", result.Status.Message)
 	}
 
-	return fmt.Sprintf("imlogin://ssologin?token=%s", result.Token), nil
+	return fmt.Sprintf("yd://ssologin?token=%s", result.Token), nil
 }
