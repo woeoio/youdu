@@ -4,7 +4,9 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"vidii"
 
 	"github.com/jmoiron/sqlx"
@@ -90,10 +92,19 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 	}
 
 	// 构造请求URL
-	url := fmt.Sprintf("%s/v3/api/jginfo/getloginkey?secret=%s&account=%s",
-		o.Server,
-		o.Secret,
-		userId)
+	url := fmt.Sprintf("%s/cgi/auth/reverseLoginToken", o.Server)
+
+	// 构造请求体
+	reqBody := map[string]string{
+		"secret":  o.Secret,
+		"account": userId,
+	}
+
+	// 将请求体序列化为JSON
+	reqData, err := json.Marshal(reqBody)
+	if err != nil {
+		return "", fmt.Errorf("请求数据序列化失败：%v", err)
+	}
 
 	// 忽略证书
 	tr := &http.Transport{
@@ -103,8 +114,12 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 		Transport: tr,
 	}
 
-	// 发送GET请求
-	resp, err := client.Get(url)
+	// 发送POST请求
+	resp, err := client.Post(
+		url,
+		"application/json",
+		strings.NewReader(string(reqData)),
+	)
 	if err != nil {
 		return "", fmt.Errorf("请求登录key失败：%s", err.Error())
 	}
@@ -121,20 +136,24 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 	}
 
 	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("请求返回失败状态：%s", resp.Status)
+		return "", fmt.Errorf("请求返回失败状态：%s, 请求URL：%s", resp.Status, url)
 	}
 
 	var result ResponseData
 	err = json.NewDecoder(resp.Body).Decode(&result)
 	if err != nil {
 		// 可能返回空body
-		return "", fmt.Errorf("解析响应数据失败：%s", err.Error())
+		body, err2 := io.ReadAll(resp.Body)
+		if err2 != nil {
+			return "", fmt.Errorf("读取响应数据失败：%s", err2.Error())
+		}
+		return "", fmt.Errorf("解析响应数据失败：%s, 返回数据：%s, 请求URL：%s, 请求体：%s", err.Error(), string(body), url, string(reqData))
 	}
 
 	// 检查响应状态
 	if result.Status.Code != 0 {
-		return "", fmt.Errorf("获取Token失败：%s", result.Status.Message)
+		return "", fmt.Errorf("获取Token失败：%s, 请求URL：%s, 请求体：%s", result.Status.Message, url, string(reqData))
 	}
 
-	return fmt.Sprintf("yd://ssologin?token=%s", result.Token), nil
+	return fmt.Sprintf("yd://login?action=reverseLogin&token=%s", result.Token), nil
 }
