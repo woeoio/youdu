@@ -93,6 +93,13 @@ func aesEncrypt(data []byte, key []byte) ([]byte, error) {
 	return enBs, nil
 }
 
+func (o *tools) AesDecryptByBase64Key(encText string, key string, appId string) (*rawMsg, error) {
+	aesKey, err := base64.StdEncoding.DecodeString(key)
+	if err != nil {
+		return nil, fmt.Errorf("AESKey解码失败: %v", err)
+	}
+	return o.AesDecrypt(encText, aesKey, appId)
+}
 func (o *tools) AesDecrypt(encText string, key []byte, appId string) (*rawMsg, error) {
 	cipherData, err := base64.StdEncoding.DecodeString(encText)
 	if err != nil {
@@ -111,6 +118,10 @@ func (o *tools) AesDecrypt(encText string, key []byte, appId string) (*rawMsg, e
 	binary.Read(bytes.NewBuffer(rawData[16:20]), binary.BigEndian, &m.Length)
 	m.Data = rawData[20 : 20+m.Length]
 	m.AppId = string(rawData[20+m.Length:])
+	// 验证appId
+	if m.AppId != appId {
+		return nil, errors.New("appId not match")
+	}
 	if len(rawData) < int(20+m.Length) {
 		return nil, errors.New("error length content")
 	}

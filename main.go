@@ -39,6 +39,14 @@ type Org struct {
 	User          orgUser
 }
 
+type ThirdAuth struct {
+	Desc          string
+	Server        string
+	Buin          int
+	AppId         string
+	EncodedAesKey string
+}
+
 // 实例
 
 var Tools = tools{"youdu tools"}
