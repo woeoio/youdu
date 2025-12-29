@@ -9,5 +9,5 @@ type UniApiRequest struct {
 type UniApiResponse struct {
 	ErrCode int    `json:"errcode"`
 	ErrMsg  string `json:"errmsg"`
-	Encrypt string `json:"encrypt"`
+	Encrypt string `json:"encrypt,omitempty"`
 }
