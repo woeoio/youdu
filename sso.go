@@ -1,11 +1,9 @@
 package youdu
 
 import (
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"strings"
 	"vidii"
 
@@ -106,13 +104,8 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 		return "", fmt.Errorf("请求数据序列化失败：%v", err)
 	}
 
-	// 忽略证书
-	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-	}
-	client := &http.Client{
-		Transport: tr,
-	}
+	// 使用全局复用的HTTP客户端
+	client := getHTTPClient()
 
 	// 发送POST请求
 	resp, err := client.Post(
@@ -123,7 +116,13 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("请求登录key失败：%s", err.Error())
 	}
-	defer resp.Body.Close()
+	// 确保响应体被完全读取，即使出错也要读取，保证连接可以复用
+	defer func() {
+		if resp != nil {
+			io.Copy(io.Discard, resp.Body) // 读取并丢弃剩余数据
+			resp.Body.Close()
+		}
+	}()
 
 	// 解析响应
 	type ResponseData struct {

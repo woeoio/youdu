@@ -7,8 +7,34 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 	"youdu/model"
 )
+
+var (
+	httpClient     *http.Client
+	httpClientOnce sync.Once
+)
+
+// getHTTPClient 获取全局复用的HTTP客户端
+func getHTTPClient() *http.Client {
+	httpClientOnce.Do(func() {
+		tr := &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			// 连接池配置
+			MaxIdleConns:        100,              // 最大空闲连接数
+			MaxIdleConnsPerHost: 10,               // 每个主机的最大空闲连接数
+			IdleConnTimeout:     90 * time.Second, // 空闲连接超时时间
+			DisableKeepAlives:   false,            // 启用连接复用
+		}
+		httpClient = &http.Client{
+			Transport: tr,
+			Timeout:   30 * time.Second, // 请求超时时间
+		}
+	})
+	return httpClient
+}
 
 // YouduApiRequest 通用的有度API请求函数
 func (o *tools) ApiRequest(
@@ -36,13 +62,8 @@ func (o *tools) ApiRequest(
 	if strings.Contains(apiPath, "?") {
 		span = "&"
 	}
-	// 忽略ssl
-	tr := &http.Transport{
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-	}
-	client := &http.Client{
-		Transport: tr,
-	}
+	// 使用全局复用的HTTP客户端
+	client := getHTTPClient()
 	// 构造请求地址
 	url := fmt.Sprintf("%s%s%saccessToken=%s", apiServer, apiPath, span, accessToken)
 	var resp *http.Response
@@ -88,7 +109,13 @@ func (o *tools) ApiRequest(
 	if respErr != nil {
 		return nil, fmt.Errorf("发送API请求失败: %v", respErr)
 	}
-	defer resp.Body.Close()
+	// 确保响应体被完全读取，即使出错也要读取，保证连接可以复用
+	defer func() {
+		if resp != nil {
+			io.Copy(io.Discard, resp.Body) // 读取并丢弃剩余数据
+			resp.Body.Close()
+		}
+	}()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
