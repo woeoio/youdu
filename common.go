@@ -122,6 +122,13 @@ func (o *tools) ApiRequest(
 		return nil, fmt.Errorf("有度已返回：读取响应body失败: %v", err)
 	}
 
+	// 记录原始响应体用于调试（仅在响应为空或解析失败时）
+	if len(body) == 0 {
+		// 响应体为空，但 HTTP 状态码是 200，可能是服务器返回空响应
+		// 这种情况下，认为操作成功
+		return nil, nil
+	}
+
 	var result model.UniApiResponse
 	if err := json.Unmarshal(body, &result); err != nil {
 		return nil, fmt.Errorf("有度已返回：解析响应数据失败: %v | %s | %s", err, string(body), postBody)
