@@ -1,0 +1,18 @@
+{
+  "version": "2.0",
+  "clipId": "1768725994",
+  "format": "md",
+  "title": "帮助中心",
+  "link": "https://youdu.cn/doc#41-136",
+  "category": "youdu/docs",
+  "tags": [
+    "有度"
+  ],
+  "created_at": "2026-01-18 16:46:34",
+  "mainPath": "index.md",
+  "paths": [
+    "index.json",
+    "a-title_帮助中心",
+    "index.md"
+  ]
+}
