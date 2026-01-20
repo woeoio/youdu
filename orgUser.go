@@ -279,6 +279,9 @@ func (c *Org) DeptClear(deptId int) error {
 		return fmt.Errorf("获取部门列表失败: %v", err)
 	}
 
+	// 使用默认重试配置
+	config := DefaultRetryConfig()
+
 	// 遍历部门列表
 	for _, dept := range deptList.DeptList {
 		// 获取当前部门下的用户列表
@@ -286,9 +289,6 @@ func (c *Org) DeptClear(deptId int) error {
 		if err != nil {
 			return fmt.Errorf("获取部门[%d]用户列表失败: %v", dept.Id, err)
 		}
-
-		// 使用默认重试配置
-		config := DefaultRetryConfig()
 
 		// 并发删除当前部门下的所有用户
 		for _, user := range userList.UserList {
@@ -318,7 +318,7 @@ func (c *Org) DeptClear(deptId int) error {
 
 		// 删除当前部门，除了id为0的根部门
 		if deptId != 0 {
-			if err := c.DepartmentDelete(dept.Id); err != nil {
+			if err := c.DepartmentDeleteWithRetry(dept.Id, config); err != nil {
 				return fmt.Errorf("删除部门[%d]失败: %v", dept.Id, err)
 			}
 			fmt.Printf("删除部门[%d]成功\n", dept.Id)
@@ -409,11 +409,13 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 
 			// 删除当前部门（除了根部门）
 			if deptId != 0 {
-				if err := c.DepartmentDelete(dept.Id); err != nil {
-					fmt.Printf("删除部门[%d]失败: %v\n", dept.Id, err)
+				deptResultChan := c.DepartmentDeleteAsync(ctx, dept.Id, config)
+				deptResult := <-deptResultChan
+				if !deptResult.Success {
+					fmt.Printf("删除部门[%d]失败（尝试次数：%d）: %v\n", dept.Id, deptResult.AttemptCount, deptResult.Err)
 					allSuccess = false
 				} else {
-					fmt.Printf("删除部门[%d]成功\n", dept.Id)
+					fmt.Printf("删除部门[%d]成功（重试次数：%d）\n", dept.Id, deptResult.AttemptCount-1)
 				}
 			}
 		}
