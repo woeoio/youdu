@@ -20,6 +20,10 @@ const (
 	DefaultInitialRetryInterval = 1 * time.Second
 	// 默认最大重试间隔
 	DefaultMaxRetryInterval = 10 * time.Second
+	// 默认API调用速率限制：每秒最多调用5次
+	DefaultRateLimit = 5
+	// 默认速率限制的时间窗口：1秒
+	DefaultRateLimitWindow = time.Second
 )
 
 // RetryConfig 重试配置
@@ -203,6 +207,74 @@ type RetryResult struct {
 	Data         []byte      // 响应数据
 	AttemptCount int         // 尝试次数
 	Err          error       // 错误信息
+}
+
+// RateLimiter 速率限制器，用于控制API调用频率
+type RateLimiter struct {
+	mu         sync.Mutex
+	tokens     chan struct{}
+	ticker     *time.Ticker
+	rate       int
+	window     time.Duration
+}
+
+// NewRateLimiter 创建一个新的速率限制器
+// rate: 时间窗口内允许的最大请求数
+// window: 时间窗口长度
+func NewRateLimiter(rate int, window time.Duration) *RateLimiter {
+	rl := &RateLimiter{
+		rate:   rate,
+		window: window,
+		tokens: make(chan struct{}, rate),
+		ticker: time.NewTicker(window / time.Duration(rate)),
+	}
+
+	// 预填充所有令牌
+	for i := 0; i < rate; i++ {
+		rl.tokens <- struct{}{}
+	}
+
+	// 启动令牌补充协程
+	go rl.refillTokens()
+
+	return rl
+}
+
+// refillTokens 定期补充令牌
+func (rl *RateLimiter) refillTokens() {
+	for range rl.ticker.C {
+		select {
+		case rl.tokens <- struct{}{}:
+			// 成功补充令牌
+		default:
+			// 令牌桶已满，无需补充
+		}
+	}
+}
+
+// Wait 等待获取令牌，阻塞直到有可用令牌
+func (rl *RateLimiter) Wait() {
+	<-rl.tokens
+}
+
+// TryWait 尝试获取令牌，不阻塞
+func (rl *RateLimiter) TryWait() bool {
+	select {
+	case <-rl.tokens:
+		return true
+	default:
+		return false
+	}
+}
+
+// Close 关闭速率限制器
+func (rl *RateLimiter) Close() {
+	rl.ticker.Stop()
+}
+
+// DefaultRateLimiter 返回默认的速率限制器
+func DefaultRateLimiter() *RateLimiter {
+	return NewRateLimiter(DefaultRateLimit, DefaultRateLimitWindow)
 }
 
 var (

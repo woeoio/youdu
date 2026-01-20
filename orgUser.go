@@ -273,7 +273,11 @@ func (c *Org) UserSave(user model.UserInfo) error {
 
 // DeptClear 递归清空部门及其子部门下的所有成员，并删除部门
 func (c *Org) DeptClear(deptId int) error {
+	// 确保速率限制器已初始化
+	c.EnsureRateLimiter()
+
 	// 获取部门列表
+	c.RateLimiter.Wait()
 	deptList, err := c.DepartmentListGet(deptId)
 	if err != nil {
 		return fmt.Errorf("获取部门列表失败: %v", err)
@@ -297,14 +301,16 @@ func (c *Org) DeptClear(deptId int) error {
 		}
 
 		// 获取当前部门下的用户列表
+		c.RateLimiter.Wait()
 		userList, err := c.DeptUsersListGet(fmt.Sprintf("%d", dept.Id))
 		if err != nil {
 			return fmt.Errorf("获取部门[%d]用户列表失败: %v", dept.Id, err)
 		}
 
-		// 并发删除当前部门下的所有用户
+		// 删除当前部门下的所有用户
 		for _, user := range userList.UserList {
-			// 使用异步删除，支持重试
+			// 使用异步删除，支持重试，并控制速率
+			c.RateLimiter.Wait()
 			ctx := context.Background()
 			resultChan := c.UserDeleteAsync(ctx, user.UserID, config)
 
@@ -319,6 +325,7 @@ func (c *Org) DeptClear(deptId int) error {
 
 		// 删除当前部门，除了id为0的根部门
 		if deptId != 0 {
+			c.RateLimiter.Wait()
 			if err := c.DepartmentDeleteWithRetry(dept.Id, config); err != nil {
 				return fmt.Errorf("删除部门[%d]失败: %v", dept.Id, err)
 			}
@@ -338,7 +345,11 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 	go func() {
 		defer close(resultChan)
 
+		// 确保速率限制器已初始化
+		c.EnsureRateLimiter()
+
 		// 获取部门列表
+		c.RateLimiter.Wait()
 		deptList, err := c.DepartmentListGet(deptId)
 		if err != nil {
 			resultChan <- RetryResult{
@@ -379,6 +390,7 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 			}
 
 			// 获取当前部门下的用户列表
+			c.RateLimiter.Wait()
 			userList, err := c.DeptUsersListGet(fmt.Sprintf("%d", dept.Id))
 			if err != nil {
 				resultChan <- RetryResult{
@@ -393,10 +405,12 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 			// 为每个用户启动异步删除
 			for _, user := range userList.UserList {
 				wg.Add(1)
-				userResultChan := c.UserDeleteAsync(ctx, user.UserID, config)
 
 				go func(userID string) {
 					defer wg.Done()
+					// 控制速率
+					c.RateLimiter.Wait()
+					userResultChan := c.UserDeleteAsync(ctx, userID, config)
 					result := <-userResultChan
 					if result.Success {
 						fmt.Printf("删除用户[%s]成功（重试次数：%d）\n", userID, result.AttemptCount-1)
@@ -414,6 +428,7 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 
 		// 再次获取部门列表，确认所有子部门已删除
 		// 避免因子部门未删除完导致父部门删除失败
+		c.RateLimiter.Wait()
 		deptListCheck, err := c.DepartmentListGet(deptId)
 		if err != nil {
 			resultChan <- RetryResult{
@@ -438,6 +453,7 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 
 			// 删除当前部门（除了根部门）
 			if deptId != 0 {
+				c.RateLimiter.Wait()
 				deptResultChan := c.DepartmentDeleteAsync(ctx, dept.Id, config)
 				deptResult := <-deptResultChan
 				if !deptResult.Success {
