@@ -284,6 +284,18 @@ func (c *Org) DeptClear(deptId int) error {
 
 	// 遍历部门列表
 	for _, dept := range deptList.DeptList {
+		// 递归处理子部门，除了id为0的根部门，和当前部门
+		// 先处理子部门，确保子部门及其用户都被清理
+		if dept.Id != 0 {
+			if dept.Id == deptId {
+				fmt.Printf("等待删除部门[%d]\n", dept.Id)
+				continue
+			}
+			if err := c.DeptClear(dept.Id); err != nil {
+				return err
+			}
+		}
+
 		// 获取当前部门下的用户列表
 		userList, err := c.DeptUsersListGet(fmt.Sprintf("%d", dept.Id))
 		if err != nil {
@@ -302,17 +314,6 @@ func (c *Org) DeptClear(deptId int) error {
 				fmt.Printf("删除用户[%s]成功（重试次数：%d）\n", user.UserID, result.AttemptCount-1)
 			} else {
 				return fmt.Errorf("删除用户[%s]失败（尝试次数：%d）: %v", user.UserID, result.AttemptCount, result.Err)
-			}
-		}
-
-		// 递归处理子部门，除了id为0的根部门，和当前部门
-		if dept.Id != 0 {
-			if dept.Id == deptId {
-				fmt.Printf("等待删除部门[%d]\n", dept.Id)
-				continue
-			}
-			if err := c.DeptClear(dept.Id); err != nil {
-				return err
 			}
 		}
 
@@ -368,6 +369,15 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 			default:
 			}
 
+			// 递归处理子部门（先处理子部门，确保子部门及其用户都被清理）
+			if dept.Id != 0 && dept.Id != deptId {
+				subResultChan := c.DeptClearAsync(ctx, dept.Id, config)
+				subResult := <-subResultChan
+				if !subResult.Success {
+					allSuccess = false
+				}
+			}
+
 			// 获取当前部门下的用户列表
 			userList, err := c.DeptUsersListGet(fmt.Sprintf("%d", dept.Id))
 			if err != nil {
@@ -397,14 +407,33 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 					}
 				}(user.UserID)
 			}
+		}
 
-			// 递归处理子部门
-			if dept.Id != 0 && dept.Id != deptId {
-				subResultChan := c.DeptClearAsync(ctx, dept.Id, config)
-				subResult := <-subResultChan
-				if !subResult.Success {
-					allSuccess = false
+		// 等待所有用户删除完成（关键：必须在删除部门之前等待）
+		wg.Wait()
+
+		// 再次获取部门列表，确认所有子部门已删除
+		// 避免因子部门未删除完导致父部门删除失败
+		deptListCheck, err := c.DepartmentListGet(deptId)
+		if err != nil {
+			resultChan <- RetryResult{
+				Success: false,
+				Err:     fmt.Errorf("再次获取部门列表失败: %v", err),
+			}
+			return
+		}
+
+		// 遍历部门列表删除部门（确保所有用户和子部门都已清理）
+		for _, dept := range deptListCheck.DeptList {
+			// 检查上下文是否已取消
+			select {
+			case <-ctx.Done():
+				resultChan <- RetryResult{
+					Success: false,
+					Err:     ctx.Err(),
 				}
+				return
+			default:
 			}
 
 			// 删除当前部门（除了根部门）
@@ -419,9 +448,6 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 				}
 			}
 		}
-
-		// 等待所有用户删除完成
-		wg.Wait()
 
 		resultChan <- RetryResult{
 			Success: allSuccess,

@@ -142,3 +142,106 @@ customConfig := RetryConfig{
 - ✓ `DeptClear` - 清理部门（已更新使用重试）
 - ✓ `DeptClearAsync` - 异步清理部门（已更新使用重试）
 
+## 2026-01-20 - 优化部门清理逻辑，修复并发问题
+
+### 背景
+在部门清理过程中，偶发出现"部分部门依然存在用户或子部门导致没有清理到"的问题，主要表现为删除部门操作失败。
+
+### 问题分析
+
+#### 1. **子部门处理顺序不当**
+原代码在 `DeptClear` 和 `DeptClearAsync` 中的处理顺序：
+```
+删除用户 → 递归子部门 → 删除部门
+```
+问题：在处理子部门时，子部门内部又会递归处理其子部门，导致清理顺序混乱，无法保证"从叶子节点开始清理"的原则。
+
+#### 2. **异步版本中的严重并发问题**（DeptClearAsync）
+```go
+// 为每个用户启动异步删除
+for _, user := range userList.UserList {
+    wg.Add(1)
+    go func(userID string) {
+        defer wg.Done()
+        // ... 删除用户
+    }(user.UserID)
+}
+
+// 递归处理子部门（在用户删除还未完成时就执行了！）
+if dept.Id != 0 && dept.Id != deptId {
+    subResultChan := c.DeptClearAsync(ctx, dept.Id, config)
+    subResult := <-subResultChan
+}
+
+// 删除当前部门（可能在用户还没删完时就执行！）
+if deptId != 0 {
+    deptResultChan := c.DepartmentDeleteAsync(ctx, dept.Id, config)
+}
+```
+
+**关键问题**：
+- 删除部门操作在 `wg.Wait()` **之前**执行
+- 这意味着在用户删除操作还在进行时，就可能开始删除部门
+- 如果部门删除时还有用户或子部门未清理完，删除就会失败
+
+#### 3. **删除失败后不会重新检查部门状态**
+当删除部门因用户或子部门未清理完而失败后，代码直接返回错误，不会重新检查部门状态并重试。
+
+### 解决方案
+
+#### 1. **调整处理顺序**（DeptClear 和 DeptClearAsync）
+```
+新顺序：递归子部门 → 删除用户 → 删除部门
+```
+这样可以确保子部门及其用户先被清理，再处理当前部门，实现"从叶子节点开始清理"。
+
+#### 2. **确保删除部门前等待所有操作完成**（DeptClearAsync）
+```go
+// 递归处理子部门（先处理）
+if dept.Id != 0 && dept.Id != deptId {
+    subResultChan := c.DeptClearAsync(ctx, dept.Id, config)
+    subResult := <-subResultChan
+}
+
+// 删除用户
+for _, user := range userList.UserList {
+    wg.Add(1)
+    go func(userID string) {
+        defer wg.Done()
+        result := <-userResultChan
+        // ...
+    }(user.UserID)
+}
+
+// 等待所有用户删除完成（关键：在删除部门之前）
+wg.Wait()
+
+// 再次获取部门列表，确认所有子部门已删除
+deptListCheck, err := c.DepartmentListGet(deptId)
+
+// 最后删除部门
+for _, dept := range deptListCheck.DeptList {
+    deptResultChan := c.DepartmentDeleteAsync(ctx, dept.Id, config)
+}
+```
+
+#### 3. **添加二次检查机制**
+在删除部门之前重新获取部门列表，确认所有子部门已被清理，避免因删除顺序问题导致父部门删除失败。
+
+### 预期效果
+
+优化后的逻辑：
+1. ✅ **从叶子节点开始清理**（先子部门后父部门）
+2. ✅ **确保每个部门的用户都删除完成后再删除该部门**
+3. ✅ **通过二次检查避免竞态条件**
+4. ✅ **减少"部分部门依然存在用户或子部门导致没有清理到"的情况**
+
+### 代码变更
+
+**修改文件**：`orgUser.go`
+
+**修改方法**：
+- `DeptClear()` - 调整处理顺序，先递归子部门再删除用户
+- `DeptClearAsync()` - 调整处理顺序，确保 `wg.Wait()` 在删除部门之前执行，添加二次检查机制
+
+
