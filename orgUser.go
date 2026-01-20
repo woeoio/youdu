@@ -1,9 +1,11 @@
 package youdu
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"youdu/model"
 )
 
@@ -59,6 +61,47 @@ func (c *Org) UserDelete(id string) error {
 	}
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	return err
+}
+
+// UserDeleteWithRetry 带重试机制的删除用户（同步版本）
+func (c *Org) UserDeleteWithRetry(id string, config RetryConfig) error {
+	api := fmt.Sprintf("%s?userId=%s", API_PATH_USER_DELETE, id)
+	// 检查部门ID是否大于0
+	if id == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
+	return err
+}
+
+// UserDeleteAsync 异步删除用户（带重试机制）
+// 返回结果通道，调用者可以通过通道获取删除结果
+func (c *Org) UserDeleteAsync(ctx context.Context, id string, config RetryConfig) <-chan RetryResult {
+	api := fmt.Sprintf("%s?userId=%s", API_PATH_USER_DELETE, id)
+
+	resultChan := make(chan RetryResult, 1)
+
+	go func() {
+		defer close(resultChan)
+
+		// 参数校验
+		if id == "" {
+			resultChan <- RetryResult{
+				Success: false,
+				Err:     fmt.Errorf("用户ID不能为空"),
+			}
+			return
+		}
+
+		// 调用异步API请求
+		apiResultChan := Tools.ApiRequestAsyncWithRetry(ctx, c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
+
+		// 等待并转发结果
+		result := <-apiResultChan
+		resultChan <- result
+	}()
+
+	return resultChan
 }
 
 // 获取用户资料
@@ -244,12 +287,22 @@ func (c *Org) DeptClear(deptId int) error {
 			return fmt.Errorf("获取部门[%d]用户列表失败: %v", dept.Id, err)
 		}
 
-		// 删除当前部门下的所有用户
+		// 使用默认重试配置
+		config := DefaultRetryConfig()
+
+		// 并发删除当前部门下的所有用户
 		for _, user := range userList.UserList {
-			if err := c.UserDelete(user.UserID); err != nil {
-				return fmt.Errorf("删除用户[%s]失败: %v", user.UserID, err)
+			// 使用异步删除，支持重试
+			ctx := context.Background()
+			resultChan := c.UserDeleteAsync(ctx, user.UserID, config)
+
+			// 等待结果
+			result := <-resultChan
+			if result.Success {
+				fmt.Printf("删除用户[%s]成功（重试次数：%d）\n", user.UserID, result.AttemptCount-1)
+			} else {
+				return fmt.Errorf("删除用户[%s]失败（尝试次数：%d）: %v", user.UserID, result.AttemptCount, result.Err)
 			}
-			fmt.Printf("删除用户[%s]成功\n", user.UserID)
 		}
 
 		// 递归处理子部门，除了id为0的根部门，和当前部门
@@ -274,4 +327,105 @@ func (c *Org) DeptClear(deptId int) error {
 	}
 
 	return nil
+}
+
+// DeptClearAsync 异步递归清空部门及其子部门下的所有成员，并删除部门
+// 返回结果通道，调用者可以通过通道获取清理结果
+func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig) <-chan RetryResult {
+	resultChan := make(chan RetryResult, 1)
+
+	go func() {
+		defer close(resultChan)
+
+		// 获取部门列表
+		deptList, err := c.DepartmentListGet(deptId)
+		if err != nil {
+			resultChan <- RetryResult{
+				Success: false,
+				Err:     fmt.Errorf("获取部门列表失败: %v", err),
+			}
+			return
+		}
+
+		// 收集所有用户的删除结果
+		var allSuccess = true
+		var totalUsers = 0
+		var successUsers = 0
+
+		// 使用 WaitGroup 等待所有 goroutine 完成
+		var wg sync.WaitGroup
+
+		// 遍历部门列表
+		for _, dept := range deptList.DeptList {
+			// 检查上下文是否已取消
+			select {
+			case <-ctx.Done():
+				resultChan <- RetryResult{
+					Success: false,
+					Err:     ctx.Err(),
+				}
+				return
+			default:
+			}
+
+			// 获取当前部门下的用户列表
+			userList, err := c.DeptUsersListGet(fmt.Sprintf("%d", dept.Id))
+			if err != nil {
+				resultChan <- RetryResult{
+					Success: false,
+					Err:     fmt.Errorf("获取部门[%d]用户列表失败: %v", dept.Id, err),
+				}
+				return
+			}
+
+			totalUsers += len(userList.UserList)
+
+			// 为每个用户启动异步删除
+			for _, user := range userList.UserList {
+				wg.Add(1)
+				userResultChan := c.UserDeleteAsync(ctx, user.UserID, config)
+
+				go func(userID string) {
+					defer wg.Done()
+					result := <-userResultChan
+					if result.Success {
+						fmt.Printf("删除用户[%s]成功（重试次数：%d）\n", userID, result.AttemptCount-1)
+						successUsers++
+					} else {
+						fmt.Printf("删除用户[%s]失败（尝试次数：%d）: %v\n", userID, result.AttemptCount, result.Err)
+						allSuccess = false
+					}
+				}(user.UserID)
+			}
+
+			// 递归处理子部门
+			if dept.Id != 0 && dept.Id != deptId {
+				subResultChan := c.DeptClearAsync(ctx, dept.Id, config)
+				subResult := <-subResultChan
+				if !subResult.Success {
+					allSuccess = false
+				}
+			}
+
+			// 删除当前部门（除了根部门）
+			if deptId != 0 {
+				if err := c.DepartmentDelete(dept.Id); err != nil {
+					fmt.Printf("删除部门[%d]失败: %v\n", dept.Id, err)
+					allSuccess = false
+				} else {
+					fmt.Printf("删除部门[%d]成功\n", dept.Id)
+				}
+			}
+		}
+
+		// 等待所有用户删除完成
+		wg.Wait()
+
+		resultChan <- RetryResult{
+			Success: allSuccess,
+			Err:     nil,
+		}
+	}()
+
+	return resultChan
 }

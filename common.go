@@ -1,6 +1,7 @@
 package youdu
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,198 @@ import (
 	"time"
 	"youdu/model"
 )
+
+const (
+	// 默认最大重试次数
+	DefaultMaxRetries = 3
+	// 默认初始重试间隔
+	DefaultInitialRetryInterval = 1 * time.Second
+	// 默认最大重试间隔
+	DefaultMaxRetryInterval = 10 * time.Second
+)
+
+// RetryConfig 重试配置
+type RetryConfig struct {
+	MaxRetries           int           // 最大重试次数
+	InitialRetryInterval time.Duration // 初始重试间隔
+	MaxRetryInterval     time.Duration // 最大重试间隔
+	EnableRetry          bool          // 是否启用重试
+}
+
+// DefaultRetryConfig 返回默认重试配置
+func DefaultRetryConfig() RetryConfig {
+	return RetryConfig{
+		MaxRetries:           DefaultMaxRetries,
+		InitialRetryInterval: DefaultInitialRetryInterval,
+		MaxRetryInterval:     DefaultMaxRetryInterval,
+		EnableRetry:          true,
+	}
+}
+
+// isRetryableError 判断错误是否可以重试
+func isRetryableError(err error) bool {
+	if err == nil {
+		return false
+	}
+	errMsg := err.Error()
+
+	// 系统繁忙错误
+	retryableErrors := []string{
+		"system busy",
+		"系统繁忙",
+		"timeout",
+		"连接超时",
+		"connection timed out",
+		"temporary failure",
+		"service unavailable",
+	}
+
+	for _, retryableErr := range retryableErrors {
+		if strings.Contains(strings.ToLower(errMsg), strings.ToLower(retryableErr)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// calculateRetryDelay 计算下一次重试的延迟时间（指数退避）
+func calculateRetryDelay(retryCount int, config RetryConfig) time.Duration {
+	// 指数退避: delay = initial * (2 ^ (retryCount - 1))
+	delay := config.InitialRetryInterval * time.Duration(1<<uint(retryCount-1))
+
+	// 限制最大延迟
+	if delay > config.MaxRetryInterval {
+		delay = config.MaxRetryInterval
+	}
+
+	return delay
+}
+
+// ApiRequestWithRetry 带重试的API请求（同步版本）
+func (o *tools) ApiRequestWithRetry(
+	apiServer string,
+	buin int,
+	appId string,
+	encodedAesKey string,
+	apiPath string,
+	data interface{},
+	config RetryConfig,
+) ([]byte, error) {
+	var lastErr error
+
+	for i := 0; i <= config.MaxRetries; i++ {
+		resp, err := o.ApiRequest(apiServer, buin, appId, encodedAesKey, apiPath, data)
+
+		// 如果成功，直接返回
+		if err == nil {
+			return resp, nil
+		}
+
+		lastErr = err
+
+		// 如果不是最后一次尝试，且错误可重试，则延迟后重试
+		if i < config.MaxRetries && config.EnableRetry && isRetryableError(err) {
+			delay := calculateRetryDelay(i+1, config)
+			time.Sleep(delay)
+			continue
+		}
+
+		// 不可重试的错误或已达到最大重试次数
+		break
+	}
+
+	return nil, lastErr
+}
+
+// ApiRequestAsyncWithRetry 带重试的异步API请求
+func (o *tools) ApiRequestAsyncWithRetry(
+	ctx context.Context,
+	apiServer string,
+	buin int,
+	appId string,
+	encodedAesKey string,
+	apiPath string,
+	data interface{},
+	config RetryConfig,
+) <-chan RetryResult {
+	resultChan := make(chan RetryResult, 1)
+
+	go func() {
+		defer close(resultChan)
+
+		var lastErr error
+		var resp []byte
+		var attemptCount int
+
+		for i := 0; i <= config.MaxRetries; i++ {
+			attemptCount++
+
+			// 检查上下文是否已取消
+			select {
+			case <-ctx.Done():
+				resultChan <- RetryResult{
+					Success:      false,
+					AttemptCount: attemptCount,
+					Err:          ctx.Err(),
+				}
+				return
+			default:
+			}
+
+			resp, lastErr = o.ApiRequest(apiServer, buin, appId, encodedAesKey, apiPath, data)
+
+			// 如果成功，返回结果
+			if lastErr == nil {
+				resultChan <- RetryResult{
+					Success:      true,
+					Data:         resp,
+					AttemptCount: attemptCount,
+					Err:          nil,
+				}
+				return
+			}
+
+			// 如果不是最后一次尝试，且错误可重试，则延迟后重试
+			if i < config.MaxRetries && config.EnableRetry && isRetryableError(lastErr) {
+				delay := calculateRetryDelay(i+1, config)
+
+				select {
+				case <-time.After(delay):
+					// 继续重试
+				case <-ctx.Done():
+					resultChan <- RetryResult{
+						Success:      false,
+						AttemptCount: attemptCount,
+						Err:          ctx.Err(),
+					}
+					return
+				}
+				continue
+			}
+
+			// 不可重试的错误或已达到最大重试次数
+			break
+		}
+
+		resultChan <- RetryResult{
+			Success:      false,
+			Data:         nil,
+			AttemptCount: attemptCount,
+			Err:          lastErr,
+		}
+	}()
+
+	return resultChan
+}
+
+// RetryResult 重试结果
+type RetryResult struct {
+	Success      bool        // 是否成功
+	Data         []byte      // 响应数据
+	AttemptCount int         // 尝试次数
+	Err          error       // 错误信息
+}
 
 var (
 	httpClient     *http.Client
