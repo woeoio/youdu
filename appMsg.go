@@ -14,7 +14,6 @@ SendTextMsg 发送文本消息
 	content: 消息文本内容，支持表情
 */
 func (o *Appmsg) SendTextMsg(toUser string, toDept string, content string) error {
-
 	// 构造消息内容
 	msg := model.TextMessage{
 		ToUser:  toUser,
@@ -25,6 +24,8 @@ func (o *Appmsg) SendTextMsg(toUser string, toDept string, content string) error
 		},
 	}
 
+	// 控制API调用速率
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(
 		o.Server,
 		o.Buin,
@@ -51,10 +52,11 @@ SendMailMsg 发送邮件消息
 */
 func (o *Appmsg) SendMailMsg(
 	msg model.MailMessage) error {
-
 	// appId: 应用ID固定的
 	// appId := "sysExmailAssistant"
 
+	// 控制API调用速率
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(
 		o.Server,
 		o.Buin,

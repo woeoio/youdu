@@ -124,6 +124,8 @@ func (c *Org) GroupAddMember(id string, userList []string) error {
 		UserList: userList,
 	}
 
+	// 控制API调用速率
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -140,6 +142,8 @@ func (c *Org) GroupDelMember(id string, userList []string) error {
 		UserList: userList,
 	}
 
+	// 控制API调用速率
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
