@@ -25,7 +25,6 @@ const (
 func (c *Org) UserCreate(data model.UserInfo) error {
 	api := API_PATH_USER_CREATE
 
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 
 	return err
@@ -38,7 +37,6 @@ func (c *Org) UserUpdate(data model.UserInfo) error {
 	if data.UserId == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -50,7 +48,6 @@ func (c *Org) UserUpdatePos(data model.UserInfoPos) error {
 	if data.UserID == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -62,7 +59,6 @@ func (c *Org) UserDelete(id string) error {
 	if id == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	return err
 }
@@ -74,7 +70,6 @@ func (c *Org) UserDeleteWithRetry(id string, config RetryConfig) error {
 	if id == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
 	return err
 }
@@ -114,7 +109,6 @@ func (c *Org) UserInfoGet(id string) (*model.UserInfo, error) {
 	api := fmt.Sprintf("%s?userId=%s", API_PATH_USER_INFO, id)
 	var userInfo model.UserInfo
 
-	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	if err != nil {
 		return nil, err
@@ -132,7 +126,6 @@ func (c *Org) DeptUsersListGet(deptId string) (*model.DepartmentUserList, error)
 	api := fmt.Sprintf("%s?deptId=%s", API_PATH_DEPT_USERS, deptId)
 	var userList model.DepartmentUserList
 
-	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	if err != nil {
 		return nil, err
@@ -167,7 +160,6 @@ func (c *Org) UserUpdateState(state int, userIds ...string) error {
 		EnableState: state,
 	}
 
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -187,8 +179,6 @@ func (c *Org) UserQuit(buin int, userIds ...string) error {
 		Buin:    buin,
 	}
 
-	// 控制API调用速率
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -212,7 +202,6 @@ func (c *Org) UserRestore(buin int, gid int, userId string) error {
 	} else {
 		data.Gid = gid
 	}
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }

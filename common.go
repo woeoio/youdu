@@ -310,6 +310,9 @@ func (o *tools) ApiRequest(
 	apiPath string,
 	data interface{}) ([]byte, error) {
 
+	// 应用全局速率限制
+	GetGlobalRateLimiter().Wait()
+
 	// 解码AES密钥
 	aesKey, err := Tools.DecodeAESKey(encodedAesKey)
 	if err != nil {

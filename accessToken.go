@@ -99,6 +99,9 @@ func (o *tools) GetAccessToken(apiServer string, buin int, appId string, encoded
 	// 使用全局复用的HTTP客户端
 	client := getHTTPClient()
 
+	// 应用全局速率限制
+	GetGlobalRateLimiter().Wait()
+
 	// 发送POST请求
 	resp, err := client.Post(
 		fmt.Sprintf("%s/cgi/gettoken", apiServer),

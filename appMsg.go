@@ -24,8 +24,6 @@ func (o *Appmsg) SendTextMsg(toUser string, toDept string, content string) error
 		},
 	}
 
-	// 控制API调用速率
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(
 		o.Server,
 		o.Buin,
@@ -55,8 +53,6 @@ func (o *Appmsg) SendMailMsg(
 	// appId: 应用ID固定的
 	// appId := "sysExmailAssistant"
 
-	// 控制API调用速率
-	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(
 		o.Server,
 		o.Buin,
