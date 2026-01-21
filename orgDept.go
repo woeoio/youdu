@@ -21,6 +21,7 @@ const (
 func (c *Org) DepartmentCreate(data model.DepartmentInfo) (int, error) {
 	api := API_PATH_DEPT_CREATE
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	if err != nil {
 		return 0, err
@@ -40,6 +41,7 @@ func (c *Org) DepartmentCreate(data model.DepartmentInfo) (int, error) {
 func (c *Org) DepartmentCreateWithRetry(data model.DepartmentInfo, config RetryConfig) (int, error) {
 	api := API_PATH_DEPT_CREATE
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data, config)
 	if err != nil {
 		return 0, err
@@ -118,6 +120,7 @@ func (c *Org) DepartmentUpdate(data model.DepartmentInfo) error {
 	if data.Name == "" {
 		return fmt.Errorf("部门名称不能为空")
 	}
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -133,6 +136,7 @@ func (c *Org) DepartmentUpdateWithRetry(data model.DepartmentInfo, config RetryC
 	if data.Name == "" {
 		return fmt.Errorf("部门名称不能为空")
 	}
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data, config)
 	return err
 }
@@ -178,6 +182,7 @@ func (c *Org) DepartmentDelete(id int) error {
 	if id <= 0 {
 		return fmt.Errorf("部门ID必须大于0")
 	}
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	return err
 }
@@ -189,6 +194,7 @@ func (c *Org) DepartmentDeleteWithRetry(id int, config RetryConfig) error {
 	if id <= 0 {
 		return fmt.Errorf("部门ID必须大于0")
 	}
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
 	return err
 }
@@ -225,6 +231,7 @@ func (c *Org) DepartmentListGet(id int) (*model.DepartmentList, error) {
 	api := fmt.Sprintf("%s?id=%d", API_PATH_DEPT_LIST, id)
 	var deptList model.DepartmentList
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	if err != nil {
 		return nil, err
@@ -242,6 +249,7 @@ func (c *Org) DepartmentListGetWithRetry(id int, config RetryConfig) (*model.Dep
 	api := fmt.Sprintf("%s?id=%d", API_PATH_DEPT_LIST, id)
 	var deptList model.DepartmentList
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
 	if err != nil {
 		return nil, err
@@ -312,6 +320,7 @@ func (c *Org) DepartmentAliasListGet(alias string) (*model.DepartmentAliasList, 
 		api = fmt.Sprintf("%s?alias=%s", api, alias)
 	}
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	if err != nil {
 		return nil, err
@@ -329,6 +338,7 @@ func (c *Org) DepartmentAliasListGet(alias string) (*model.DepartmentAliasList, 
 func (c *Org) DepartmentSortUpdate(data model.DepartmentSort) error {
 	api := API_PATH_DEPT_SORT
 
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -337,6 +347,7 @@ func (c *Org) DepartmentSortUpdate(data model.DepartmentSort) error {
 func (c *Org) DepartmentSortUpdateWithRetry(data model.DepartmentSort, config RetryConfig) error {
 	api := API_PATH_DEPT_SORT
 
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data, config)
 	return err
 }

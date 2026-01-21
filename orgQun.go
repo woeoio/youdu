@@ -32,6 +32,7 @@ func (c *Org) GroupCreate(name string) (string, error) {
 		Name: name,
 	}
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	if err != nil {
 		return "", err
@@ -50,6 +51,7 @@ func (c *Org) GroupCreate(name string) (string, error) {
 // 删除群
 func (c *Org) GroupDelete(id string) error {
 	api := fmt.Sprintf("%s?id=%s", API_PATH_GROUP_DELETE, id)
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	return err
 }
@@ -71,6 +73,7 @@ func (c *Org) GroupUpdate(id string, name string) error {
 		Name: name,
 	}
 
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -80,6 +83,7 @@ func (c *Org) GroupInfoGet(id string) (*model.GroupInfo, error) {
 	api := fmt.Sprintf("%s?id=%s", API_PATH_GROUP_INFO, id)
 	var groupInfo model.GroupInfo
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	if err != nil {
 		return nil, err
@@ -100,6 +104,7 @@ func (c *Org) GroupListGet(userId string) (*model.GroupList, error) {
 	}
 
 	var groupList model.GroupList
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	if err != nil {
 		return nil, err
@@ -152,6 +157,7 @@ func (c *Org) GroupDelMember(id string, userList []string) error {
 func (c *Org) GroupIsMember(id string, userId string) (bool, error) {
 	api := fmt.Sprintf("%s?id=%s&userId=%s", API_PATH_GROUP_ISMEMBER, id, userId)
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	if err != nil {
 		return false, err

@@ -25,6 +25,7 @@ const (
 func (c *Org) UserCreate(data model.UserInfo) error {
 	api := API_PATH_USER_CREATE
 
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 
 	return err
@@ -37,6 +38,7 @@ func (c *Org) UserUpdate(data model.UserInfo) error {
 	if data.UserId == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -48,6 +50,7 @@ func (c *Org) UserUpdatePos(data model.UserInfoPos) error {
 	if data.UserID == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -59,6 +62,7 @@ func (c *Org) UserDelete(id string) error {
 	if id == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	return err
 }
@@ -70,6 +74,7 @@ func (c *Org) UserDeleteWithRetry(id string, config RetryConfig) error {
 	if id == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
 	return err
 }
@@ -109,6 +114,7 @@ func (c *Org) UserInfoGet(id string) (*model.UserInfo, error) {
 	api := fmt.Sprintf("%s?userId=%s", API_PATH_USER_INFO, id)
 	var userInfo model.UserInfo
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	if err != nil {
 		return nil, err
@@ -126,6 +132,7 @@ func (c *Org) DeptUsersListGet(deptId string) (*model.DepartmentUserList, error)
 	api := fmt.Sprintf("%s?deptId=%s", API_PATH_DEPT_USERS, deptId)
 	var userList model.DepartmentUserList
 
+	GetGlobalRateLimiter().Wait()
 	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
 	if err != nil {
 		return nil, err
@@ -160,6 +167,7 @@ func (c *Org) UserUpdateState(state int, userIds ...string) error {
 		EnableState: state,
 	}
 
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -204,6 +212,7 @@ func (c *Org) UserRestore(buin int, gid int, userId string) error {
 	} else {
 		data.Gid = gid
 	}
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
 	return err
 }
@@ -275,10 +284,7 @@ func (c *Org) UserSave(user model.UserInfo) error {
 
 // DeptClear 递归清空部门及其子部门下的所有成员，并删除部门
 func (c *Org) DeptClear(deptId int) error {
-	rl := GetGlobalRateLimiter()
-
 	// 获取部门列表
-	rl.Wait()
 	deptList, err := c.DepartmentListGet(deptId)
 	if err != nil {
 		return fmt.Errorf("获取部门列表失败: %v", err)
@@ -302,7 +308,6 @@ func (c *Org) DeptClear(deptId int) error {
 		}
 
 		// 获取当前部门下的用户列表
-		rl.Wait()
 		userList, err := c.DeptUsersListGet(fmt.Sprintf("%d", dept.Id))
 		if err != nil {
 			return fmt.Errorf("获取部门[%d]用户列表失败: %v", dept.Id, err)
@@ -311,7 +316,6 @@ func (c *Org) DeptClear(deptId int) error {
 		// 删除当前部门下的所有用户
 		for _, user := range userList.UserList {
 			// 使用异步删除，支持重试，并控制速率
-			rl.Wait()
 			ctx := context.Background()
 			resultChan := c.UserDeleteAsync(ctx, user.UserID, config)
 
@@ -326,7 +330,6 @@ func (c *Org) DeptClear(deptId int) error {
 
 		// 删除当前部门，除了id为0的根部门
 		if deptId != 0 {
-			rl.Wait()
 			if err := c.DepartmentDeleteWithRetry(dept.Id, config); err != nil {
 				return fmt.Errorf("删除部门[%d]失败: %v", dept.Id, err)
 			}
@@ -342,13 +345,11 @@ func (c *Org) DeptClear(deptId int) error {
 // 返回结果通道，调用者可以通过通道获取清理结果
 func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig) <-chan RetryResult {
 	resultChan := make(chan RetryResult, 1)
-	rl := GetGlobalRateLimiter()
 
 	go func() {
 		defer close(resultChan)
 
 		// 获取部门列表
-		rl.Wait()
 		deptList, err := c.DepartmentListGet(deptId)
 		if err != nil {
 			resultChan <- RetryResult{
@@ -389,7 +390,6 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 			}
 
 			// 获取当前部门下的用户列表
-			rl.Wait()
 			userList, err := c.DeptUsersListGet(fmt.Sprintf("%d", dept.Id))
 			if err != nil {
 				resultChan <- RetryResult{
@@ -407,8 +407,6 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 
 				go func(userID string) {
 					defer wg.Done()
-					// 控制速率
-					rl.Wait()
 					userResultChan := c.UserDeleteAsync(ctx, userID, config)
 					result := <-userResultChan
 					if result.Success {
@@ -427,7 +425,6 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 
 		// 再次获取部门列表，确认所有子部门已删除
 		// 避免因子部门未删除完导致父部门删除失败
-		rl.Wait()
 		deptListCheck, err := c.DepartmentListGet(deptId)
 		if err != nil {
 			resultChan <- RetryResult{
@@ -452,7 +449,6 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 
 			// 删除当前部门（除了根部门）
 			if deptId != 0 {
-				rl.Wait()
 				deptResultChan := c.DepartmentDeleteAsync(ctx, dept.Id, config)
 				deptResult := <-deptResultChan
 				if !deptResult.Success {

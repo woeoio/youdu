@@ -36,6 +36,7 @@ func (o *ThirdAuth) SetAuth(userId string, authType int, password string) error 
 		Passwd:   passwd,
 	}
 
+	GetGlobalRateLimiter().Wait()
 	_, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, data)
 	return err
 }
