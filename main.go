@@ -63,6 +63,7 @@ var Tools = tools{"youdu tools"}
 var (
 	globalRateLimiter *RateLimiter
 	rlInitOnce       sync.Once
+	rlMutex          sync.RWMutex
 )
 
 // GetGlobalRateLimiter 获取全局速率限制器
@@ -70,20 +71,34 @@ func GetGlobalRateLimiter() *RateLimiter {
 	rlInitOnce.Do(func() {
 		globalRateLimiter = DefaultRateLimiter()
 	})
+	rlMutex.RLock()
+	defer rlMutex.RUnlock()
 	return globalRateLimiter
 }
 
-// InitGlobalRateLimiter 初始化全局速率限制器
+// SetGlobalRateLimiter 设置全局速率限制器（支持动态修改）
 // rate: 每秒最大请求数
 // window: 时间窗口，默认为1秒
-func InitGlobalRateLimiter(rate int, window time.Duration) {
+func SetGlobalRateLimiter(rate int, window time.Duration) {
 	if rate <= 0 {
 		rate = DefaultRateLimit
 	}
 	if window == 0 {
 		window = DefaultRateLimitWindow
 	}
-	rlInitOnce.Do(func() {
-		globalRateLimiter = NewRateLimiter(rate, window)
-	})
+	newLimiter := NewRateLimiter(rate, window)
+
+	rlMutex.Lock()
+	globalRateLimiter = newLimiter
+	rlMutex.Unlock()
+
+	// 确保已初始化
+	rlInitOnce.Do(func() {})
+}
+
+// InitGlobalRateLimiter 初始化全局速率限制器（兼容旧接口）
+// rate: 每秒最大请求数
+// window: 时间窗口，默认为1秒
+func InitGlobalRateLimiter(rate int, window time.Duration) {
+	SetGlobalRateLimiter(rate, window)
 }
