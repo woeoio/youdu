@@ -156,3 +156,61 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 
 	return fmt.Sprintf("yd://login?action=reverseLogin&token=%s", result.Token), nil
 }
+
+type UserInfo struct {
+	Account string `json:"account"`
+	ChsName string `json:"chsName"`
+	Gender  int    `json:"gender"`
+	Mobile  string `json:"mobile"`
+	Phone   string `json:"phone"`
+	Email   string `json:"email"`
+}
+
+func (o *Sso) GetUserInfoByToken(token string) (*UserInfo, error) {
+	if token == "" {
+		return nil, fmt.Errorf("token不能为空")
+	}
+
+	url := fmt.Sprintf("%s/cgi/identify?token=%s", o.Server, token)
+
+	client := getHTTPClient()
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, fmt.Errorf("请求用户信息失败：%s", err.Error())
+	}
+	defer func() {
+		if resp != nil {
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+		}
+	}()
+
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("请求返回失败状态：%s, 请求URL：%s", resp.Status, url)
+	}
+
+	type ResponseData struct {
+		Status struct {
+			Code      int    `json:"code"`
+			Message   string `json:"message"`
+			CreatedAt string `json:"createdAt"`
+		} `json:"status"`
+		UserInfo *UserInfo `json:"userInfo"`
+	}
+
+	var result ResponseData
+	err = json.NewDecoder(resp.Body).Decode(&result)
+	if err != nil {
+		body, err2 := io.ReadAll(resp.Body)
+		if err2 != nil {
+			return nil, fmt.Errorf("读取响应数据失败：%s", err2.Error())
+		}
+		return nil, fmt.Errorf("解析响应数据失败：%s, 返回数据：%s, 请求URL：%s", err.Error(), string(body), url)
+	}
+
+	if result.Status.Code != 0 {
+		return nil, fmt.Errorf("获取用户信息失败：%s, 请求URL：%s", result.Status.Message, url)
+	}
+
+	return result.UserInfo, nil
+}
