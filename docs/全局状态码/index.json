@@ -1,0 +1,16 @@
+{
+  "version": "2.0",
+  "clipId": "1770021771",
+  "format": "md",
+  "title": "帮助中心",
+  "link": "https://youdu.cn/doc#41-127",
+  "category": "youdu/docs/全局状态码",
+  "tags": [],
+  "created_at": "2026-02-02 16:42:51",
+  "mainPath": "index.md",
+  "paths": [
+    "index.json",
+    "a-title_帮助中心",
+    "index.md"
+  ]
+}
