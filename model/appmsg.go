@@ -146,3 +146,68 @@ type MailMessageMail struct {
 	Link        string `json:"link,omitempty"`
 	UnreadCount int    `json:"unreadCount,omitempty"`
 }
+
+/*------------------------------------------------------------------------------------*/
+// 会话消息结构体 (/cgi/session/send)
+
+// SessionTextMessage 会话文本消息
+type SessionTextMessage struct {
+	SessionId string               `json:"sessionId,omitempty"` // 多人会话ID
+	Receiver  string               `json:"receiver,omitempty"`  // 单人会话接收者
+	Sender    string               `json:"sender"`              // 发送者账号
+	MsgType   string               `json:"msgType"`             // text
+	Text      TextMessageText      `json:"text"`
+}
+
+// SessionImageMessage 会话图片消息
+type SessionImageMessage struct {
+	SessionId string              `json:"sessionId,omitempty"`
+	Receiver  string              `json:"receiver,omitempty"`
+	Sender    string              `json:"sender"`
+	MsgType   string              `json:"msgType"` // image
+	Image     ImageMessageImage   `json:"image"`
+}
+
+// SessionFileMessage 会话文件消息
+type SessionFileMessage struct {
+	SessionId string             `json:"sessionId,omitempty"`
+	Receiver  string             `json:"receiver,omitempty"`
+	Sender    string             `json:"sender"`
+	MsgType   string             `json:"msgType"` // file
+	File      SessionFileInfo    `json:"file"`
+}
+
+// SessionFileInfo 会话文件消息文件信息
+type SessionFileInfo struct {
+	MediaID string `json:"media_id"`
+	Name    string `json:"name,omitempty"`
+	Size    int64  `json:"size,omitempty"`
+}
+
+// SessionVoiceMessage 会话语音消息
+type SessionVoiceMessage struct {
+	SessionId string             `json:"sessionId,omitempty"`
+	Receiver  string             `json:"receiver,omitempty"`
+	Sender    string             `json:"sender"`
+	MsgType   string             `json:"msgType"` // voice
+	Voice     SessionVoiceInfo   `json:"voice"`
+}
+
+// SessionVoiceInfo 会话语音信息
+type SessionVoiceInfo struct {
+	MediaID string `json:"media_id"`
+}
+
+// SessionVideoMessage 会话视频消息
+type SessionVideoMessage struct {
+	SessionId string             `json:"sessionId,omitempty"`
+	Receiver  string             `json:"receiver,omitempty"`
+	Sender    string             `json:"sender"`
+	MsgType   string             `json:"msgType"` // video
+	Video     SessionVideoInfo   `json:"video"`
+}
+
+// SessionVideoInfo 会话视频信息
+type SessionVideoInfo struct {
+	MediaID string `json:"media_id"`
+}

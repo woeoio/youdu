@@ -14,11 +14,16 @@ const (
 	API_PATH_USER_UPDATE         string = "/cgi/user/update"
 	API_PATH_USER_UPDATE_POS     string = "/cgi/user/positionupdate"
 	API_PATH_USER_UPDATE_STATE   string = "/cgi/user/enable/stateupdate" //修改用户激活状态
+	API_PATH_USER_GET_STATE      string = "/cgi/user/enable/state"       //查询用户激活状态
 	API_PATH_USER_UPDATE_QUIT    string = "/cgi/user/quit"               //用户离职
 	API_PATH_USER_UPDATE_RESTORE string = "/cgi/user/restore"            //用户复职
+	API_PATH_USER_QUIT_SEARCH    string = "/cgi/user/quit/search"        //离职人员查询
 	API_PATH_USER_DELETE         string = "/cgi/user/delete"
+	API_PATH_USER_BATCH_DELETE   string = "/cgi/user/batchdelete" //批量删除用户
 	API_PATH_USER_INFO           string = "/cgi/user/get"
-	API_PATH_DEPT_USERS          string = "/cgi/user/simplelist" //获取部门用户
+	API_PATH_DEPT_USERS          string = "/cgi/user/simplelist"  //获取部门用户(简单)
+	API_PATH_DEPT_USERS_DETAIL   string = "/cgi/user/list"        //获取部门用户(详细)
+	API_PATH_USER_EXTEND_UPDATE  string = "/cgi/user/extend/update" //更新用户扩展属性
 )
 
 // 创建用户(好像有bug: userid 如果已经存在,会被覆盖,但名字没覆盖掉)
@@ -136,6 +141,86 @@ func (c *Org) DeptUsersListGet(deptId string) (*model.DepartmentUserList, error)
 	}
 
 	return &userList, nil
+}
+
+// 获取部门用户详细信息（/cgi/user/list，返回含手机、邮箱、职务等完整信息）
+func (c *Org) DeptUsersDetailListGet(deptId string) (*model.DeptUserDetailList, error) {
+	api := fmt.Sprintf("%s?deptId=%s", API_PATH_DEPT_USERS_DETAIL, deptId)
+	var userList model.DeptUserDetailList
+
+	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := json.Unmarshal(resp, &userList); err != nil {
+		return nil, err
+	}
+
+	return &userList, nil
+}
+
+// 批量删除用户，最多支持200个
+func (c *Org) UserBatchDelete(userIds []string) error {
+	api := API_PATH_USER_BATCH_DELETE
+	if len(userIds) == 0 {
+		return fmt.Errorf("用户ID列表不能为空")
+	}
+	if len(userIds) > 200 {
+		return fmt.Errorf("批量删除用户最多支持200个")
+	}
+	data := model.UserBatchDeleteReq{
+		DelList: userIds,
+	}
+	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	return err
+}
+
+// 更新用户扩展属性字段，目前支持 key: "needchangepwd"(下次登录必须修改密码)，value: "0"关闭/"1"开启
+func (c *Org) UserExtendUpdate(userId string, key string, value string) error {
+	api := API_PATH_USER_EXTEND_UPDATE
+	if userId == "" {
+		return fmt.Errorf("用户ID不能为空")
+	}
+	data := model.UserExtendUpdate{
+		UserId: userId,
+		Key:    key,
+		Value:  value,
+	}
+	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	return err
+}
+
+// 查询用户激活状态，返回 -1:禁用，1:已授权，0:未激活
+func (c *Org) UserGetEnableState(userId string) (int, error) {
+	api := fmt.Sprintf("%s?userId=%s", API_PATH_USER_GET_STATE, userId)
+	if userId == "" {
+		return 0, fmt.Errorf("用户ID不能为空")
+	}
+	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	if err != nil {
+		return 0, err
+	}
+	var result model.UserEnableState
+	if err := json.Unmarshal(resp, &result); err != nil {
+		return 0, err
+	}
+	return result.EnableState, nil
+}
+
+// 离职人员查询（服务端版本 >=v2023.2.5）
+// account 为空时查询全部离职人员
+func (c *Org) UserQuitSearch(buin int, account string) ([]byte, error) {
+	api := API_PATH_USER_QUIT_SEARCH
+	data := model.UserQuitSearchReq{
+		Buin:    buin,
+		Account: account,
+	}
+	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	if err != nil {
+		return nil, err
+	}
+	return resp, nil
 }
 
 // 更新用户激活状态,支持多个用户,用户状态（-1：禁用，1：已授权，0：未激活）

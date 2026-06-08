@@ -2,7 +2,7 @@ module youdu
 
 go 1.24.0
 
-replace vidii => /code/extend/vidii
+replace vidii => D:\code\youdu\vidii
 
 require (
 	github.com/go-sql-driver/mysql v1.9.2

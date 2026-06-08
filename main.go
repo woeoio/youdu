@@ -52,6 +52,62 @@ type ThirdAuth struct {
 	EncodedAesKey string
 }
 
+type SessionMsg struct {
+	Desc          string
+	Server        string
+	Buin          int
+	AppId         string
+	EncodedAesKey string
+}
+
+type OrgReplace struct {
+	Desc          string
+	Server        string
+	Buin          int
+	AppId         string
+	EncodedAesKey string
+}
+
+type Media struct {
+	Desc          string
+	Server        string
+	Buin          int
+	AppId         string
+	EncodedAesKey string
+}
+
+type Avatar struct {
+	Desc          string
+	Server        string
+	Buin          int
+	AppId         string
+	EncodedAesKey string
+}
+
+type PopWindowMsg struct {
+	Desc          string
+	Server        string
+	Buin          int
+	AppId         string
+	EncodedAesKey string
+}
+
+type Badge struct {
+	Desc          string
+	Server        string
+	Buin          int
+	AppId         string
+	EncodedAesKey string
+}
+
+type MsgExport struct {
+	Desc          string
+	Server        string
+	Buin          int
+	AppId         string
+	EncodedAesKey string
+}
+
 // 实例
 
 var Tools = tools{"youdu tools"}
