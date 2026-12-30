@@ -4,7 +4,7 @@
 
 # 发送应用消息
 
-> 主动调用通用参数请参阅[全局说明](/docs/全局说明【必读】/index.md)  
+> 主动调用通用参数请参阅[全局说明](/docs/全局说明-必读/index.md)  
 
 POST请求URL：[http://\[SERVER:7080\]/cgi/msg/send?accessToken=$access\_token](http://[SERVER:7080]/cgi/msg/send?accessToken=$access_token)
 
