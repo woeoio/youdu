@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"vidii"
+	"github.com/woeoio/vidii"
 
 	"github.com/jmoiron/sqlx"
 

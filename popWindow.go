@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"youdu/model"
+	"github.com/woeoio/youdu/model"
 )
 
 const API_PATH_POP_WINDOW string = "/cgi/popwindow"

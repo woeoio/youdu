@@ -3,7 +3,7 @@ package youdu
 import (
 	"encoding/json"
 	"fmt"
-	"youdu/model"
+	"github.com/woeoio/youdu/model"
 )
 
 const (

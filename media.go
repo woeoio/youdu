@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
-	"youdu/model"
+	"github.com/woeoio/youdu/model"
 )
 
 const (

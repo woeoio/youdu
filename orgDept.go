@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"youdu/model"
+	"github.com/woeoio/youdu/model"
 )
 
 const (

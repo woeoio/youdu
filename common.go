@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"youdu/model"
+	"github.com/woeoio/youdu/model"
 )
 
 const (

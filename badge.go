@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"youdu/model"
+	"github.com/woeoio/youdu/model"
 )
 
 const API_PATH_SET_NOTICE string = "/cgi/set.ent.notice"

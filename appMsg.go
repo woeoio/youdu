@@ -1,7 +1,7 @@
 package youdu
 
 import (
-	"youdu/model"
+	"github.com/woeoio/youdu/model"
 )
 
 const API_PATH_APP_MSG string = "/cgi/msg/send"

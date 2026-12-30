@@ -1,6 +1,6 @@
 package main
 
-import "youdu"
+import "github.com/woeoio/youdu"
 
 func main() {
 	// youdu.TestyouduDB()

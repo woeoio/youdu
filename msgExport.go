@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"youdu/model"
+	"github.com/woeoio/youdu/model"
 )
 
 const API_PATH_MSG_DOWNLOAD_ZIP string = "/cgi/session/msg/download.zip"

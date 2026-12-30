@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"youdu/model"
+	"github.com/woeoio/youdu/model"
 )
 
 const (

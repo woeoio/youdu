@@ -17,13 +17,13 @@ Go 语言的有度 SDK，提供了完整的组织架构、消息发送、第三�
 ## 安装
 
 ```bash
-go get youdu
+go get github.com/woeoio/youdu
 ```
 
 ## 快速开始
 
 ```go
-import "youdu"
+import "github.com/woeoio/youdu"
 
 func main() {
     client := youdu.Org{
@@ -56,7 +56,7 @@ func main() {
 **方式 1：使用默认值（推荐）**
 
 ```go
-import "youdu"
+import "github.com/woeoio/youdu"
 
 func main() {
     client := youdu.Org{...}
@@ -69,7 +69,7 @@ func main() {
 **方式 2：启动时自定义速率**
 
 ```go
-import "youdu"
+import "github.com/woeoio/youdu"
 import "time"
 
 func main() {
