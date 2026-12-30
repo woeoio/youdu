@@ -3,11 +3,11 @@ package youdu
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"strings"
-	"github.com/woeoio/vidii"
+	"net/http"
+	"net/url"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/woeoio/vidii"
 
 	_ "github.com/go-sql-driver/mysql"
 )
@@ -20,6 +20,9 @@ type table_t_trust struct {
 	Dnsport int    `db:"dnsport"`
 }
 
+// SaveSecret 向有度 MySQL 的 emoa_auth.t_trust 表写入 SSO secret。
+//
+// Deprecated: 仅兼容历史调用保留，该方法把有度数据库耦合进 SDK；新代码请由业务侧自行写入密钥表。
 func (o *Sso) SaveSecret() error {
 	// 向mysql的 emoa_auth 库 t_trust 表写入 secret
 	if o.Secret == "" {
@@ -84,48 +87,24 @@ func (o *Sso) SaveSecret() error {
 }
 
 func (o *Sso) GetLoginLink(userId string) (string, error) {
-	// 参数验证
 	if userId == "" {
 		return "", fmt.Errorf("userId不能为空")
 	}
-
-	// 构造请求URL
-	url := fmt.Sprintf("%s/cgi/auth/reverseLoginToken", o.Server)
-
-	// 构造请求体
-	reqBody := map[string]string{
-		"secret":  o.Secret,
-		"account": userId,
+	if o.Secret == "" {
+		return "", fmt.Errorf("secret不能为空")
 	}
-
-	// 将请求体序列化为JSON
-	reqData, err := json.Marshal(reqBody)
+	reqData, err := json.Marshal(map[string]string{"secret": o.Secret, "account": userId})
 	if err != nil {
-		return "", fmt.Errorf("请求数据序列化失败：%v", err)
+		return "", fmt.Errorf("请求数据序列化失败: %w", err)
 	}
-
-	// 使用全局复用的HTTP客户端
-	client := getHTTPClient()
-	GetGlobalRateLimiter().Wait()
-
-	// 发送POST请求
-	resp, err := client.Post(
-		url,
-		"application/json",
-		strings.NewReader(string(reqData)),
-	)
+	res, err := o.client().publicSend(o.context(), http.MethodPost, "/cgi/auth/reverseLoginToken", reqData, "application/json")
 	if err != nil {
-		return "", fmt.Errorf("请求登录key失败：%s", err.Error())
+		return "", fmt.Errorf("请求登录key失败: %w", err)
 	}
-	// 确保响应体被完全读取，即使出错也要读取，保证连接可以复用
-	defer func() {
-		if resp != nil {
-			io.Copy(io.Discard, resp.Body) // 读取并丢弃剩余数据
-			resp.Body.Close()
-		}
-	}()
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("请求返回失败状态：HTTP %d", res.StatusCode)
+	}
 
-	// 解析响应
 	type ResponseData struct {
 		Status struct {
 			Code      int    `json:"code"`
@@ -134,30 +113,20 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 		} `json:"status"`
 		Token string `json:"token"`
 	}
-
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("请求返回失败状态：%s, 请求URL：%s", resp.Status, url)
-	}
-
 	var result ResponseData
-	err = json.NewDecoder(resp.Body).Decode(&result)
-	if err != nil {
-		// 可能返回空body
-		body, err2 := io.ReadAll(resp.Body)
-		if err2 != nil {
-			return "", fmt.Errorf("读取响应数据失败：%s", err2.Error())
-		}
-		return "", fmt.Errorf("解析响应数据失败：%s, 返回数据：%s, 请求URL：%s", err.Error(), string(body), url)
+	if err := json.Unmarshal(res.Body, &result); err != nil {
+		return "", fmt.Errorf("解析响应数据失败: %w, 返回数据: %s", err, truncateForLog(res.Body, 512))
 	}
-
-	// 检查响应状态
 	if result.Status.Code != 0 {
 		return "", &APIError{Op: "cgi/auth/reverseLoginToken", Code: result.Status.Code, Msg: result.Status.Message}
 	}
-
+	if result.Token == "" {
+		return "", fmt.Errorf("获取登录token失败：服务端返回空 token")
+	}
 	return fmt.Sprintf("yd://login?action=reverseLogin&token=%s", result.Token), nil
 }
 
+// UserInfo identify 接口返回的用户信息
 type UserInfo struct {
 	Account string `json:"account"`
 	ChsName string `json:"chsName"`
@@ -167,28 +136,18 @@ type UserInfo struct {
 	Email   string `json:"email"`
 }
 
+// GetUserInfoByToken 使用客户端带来的 identify token 获取用户信息
 func (o *Sso) GetUserInfoByToken(token string) (*UserInfo, error) {
 	if token == "" {
 		return nil, fmt.Errorf("token不能为空")
 	}
-
-	url := fmt.Sprintf("%s/cgi/identify?token=%s", o.Server, token)
-
-	client := getHTTPClient()
-	GetGlobalRateLimiter().Wait()
-	resp, err := client.Get(url)
+	apiPath := "/cgi/identify?token=" + url.QueryEscape(token)
+	res, err := o.client().publicSend(o.context(), http.MethodGet, apiPath, nil, "")
 	if err != nil {
-		return nil, fmt.Errorf("请求用户信息失败：%s", err.Error())
+		return nil, fmt.Errorf("请求用户信息失败: %w", err)
 	}
-	defer func() {
-		if resp != nil {
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-		}
-	}()
-
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("请求返回失败状态：%s, 请求URL：%s", resp.Status, url)
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("请求返回失败状态：HTTP %d", res.StatusCode)
 	}
 
 	type ResponseData struct {
@@ -199,20 +158,12 @@ func (o *Sso) GetUserInfoByToken(token string) (*UserInfo, error) {
 		} `json:"status"`
 		UserInfo *UserInfo `json:"userInfo"`
 	}
-
 	var result ResponseData
-	err = json.NewDecoder(resp.Body).Decode(&result)
-	if err != nil {
-		body, err2 := io.ReadAll(resp.Body)
-		if err2 != nil {
-			return nil, fmt.Errorf("读取响应数据失败：%s", err2.Error())
-		}
-		return nil, fmt.Errorf("解析响应数据失败：%s, 返回数据：%s, 请求URL：%s", err.Error(), string(body), url)
+	if err := json.Unmarshal(res.Body, &result); err != nil {
+		return nil, fmt.Errorf("解析响应数据失败: %w, 返回数据: %s", err, truncateForLog(res.Body, 512))
 	}
-
 	if result.Status.Code != 0 {
 		return nil, &APIError{Op: "cgi/identify", Code: result.Status.Code, Msg: result.Status.Message}
 	}
-
 	return result.UserInfo, nil
 }

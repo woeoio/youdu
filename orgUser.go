@@ -29,7 +29,7 @@ const (
 func (c *Org) UserCreate(data model.UserInfo) error {
 	api := API_PATH_USER_CREATE
 
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 
 	return err
 }
@@ -41,7 +41,7 @@ func (c *Org) UserUpdate(data model.UserInfo) error {
 	if data.UserId == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -52,7 +52,7 @@ func (c *Org) UserUpdatePos(data model.UserInfoPos) error {
 	if data.UserID == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -63,7 +63,7 @@ func (c *Org) UserDelete(id string) error {
 	if id == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	_, err := c.client().apiCall(c.context(), api, nil)
 	return err
 }
 
@@ -74,7 +74,7 @@ func (c *Org) UserDeleteWithRetry(id string, config RetryConfig) error {
 	if id == "" {
 		return fmt.Errorf("用户ID不能为空")
 	}
-	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
+	_, _, err := c.client().apiCallWithRetry(c.context(), api, nil, config)
 	return err
 }
 
@@ -97,12 +97,13 @@ func (c *Org) UserDeleteAsync(ctx context.Context, id string, config RetryConfig
 			return
 		}
 
-		// 调用异步API请求
-		apiResultChan := Tools.ApiRequestAsyncWithRetry(ctx, c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
-
-		// 等待并转发结果
-		result := <-apiResultChan
-		resultChan <- result
+		// 调用带重试的 API 请求
+		_, attempts, err := c.client().apiCallWithRetry(ctx, api, nil, config)
+		resultChan <- RetryResult{
+			Success:      err == nil,
+			AttemptCount: attempts,
+			Err:          err,
+		}
 	}()
 
 	return resultChan
@@ -113,7 +114,7 @@ func (c *Org) UserInfoGet(id string) (*model.UserInfo, error) {
 	api := fmt.Sprintf("%s?userId=%s", API_PATH_USER_INFO, id)
 	var userInfo model.UserInfo
 
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	resp, err := c.client().apiCall(c.context(), api, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +131,7 @@ func (c *Org) DeptUsersListGet(deptId string) (*model.DepartmentUserList, error)
 	api := fmt.Sprintf("%s?deptId=%s", API_PATH_DEPT_USERS, deptId)
 	var userList model.DepartmentUserList
 
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	resp, err := c.client().apiCall(c.context(), api, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +148,7 @@ func (c *Org) DeptUsersDetailListGet(deptId string) (*model.DeptUserDetailList, 
 	api := fmt.Sprintf("%s?deptId=%s", API_PATH_DEPT_USERS_DETAIL, deptId)
 	var userList model.DeptUserDetailList
 
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	resp, err := c.client().apiCall(c.context(), api, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +172,7 @@ func (c *Org) UserBatchDelete(userIds []string) error {
 	data := model.UserBatchDeleteReq{
 		DelList: userIds,
 	}
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -186,7 +187,7 @@ func (c *Org) UserExtendUpdate(userId string, key string, value string) error {
 		Key:    key,
 		Value:  value,
 	}
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -196,7 +197,7 @@ func (c *Org) UserGetEnableState(userId string) (int, error) {
 	if userId == "" {
 		return 0, fmt.Errorf("用户ID不能为空")
 	}
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	resp, err := c.client().apiCall(c.context(), api, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -215,7 +216,7 @@ func (c *Org) UserQuitSearch(buin int, account string) ([]byte, error) {
 		Buin:    buin,
 		Account: account,
 	}
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	resp, err := c.client().apiCall(c.context(), api, data)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +245,7 @@ func (c *Org) UserUpdateState(state int, userIds ...string) error {
 		EnableState: state,
 	}
 
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -263,7 +264,7 @@ func (c *Org) UserQuit(buin int, userIds ...string) error {
 		Buin:    buin,
 	}
 
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -286,7 +287,7 @@ func (c *Org) UserRestore(buin int, gid int, userId string) error {
 	} else {
 		data.Gid = gid
 	}
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -401,6 +402,7 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 		var allSuccess = true
 		var totalUsers = 0
 		var successUsers = 0
+		var mu sync.Mutex
 
 		// 使用 WaitGroup 等待所有 goroutine 完成
 		var wg sync.WaitGroup
@@ -449,10 +451,14 @@ func (c *Org) DeptClearAsync(ctx context.Context, deptId int, config RetryConfig
 					result := <-userResultChan
 					if result.Success {
 						fmt.Printf("删除用户[%s]成功（重试次数：%d）\n", userID, result.AttemptCount-1)
+						mu.Lock()
 						successUsers++
+						mu.Unlock()
 					} else {
 						fmt.Printf("删除用户[%s]失败（尝试次数：%d）: %v\n", userID, result.AttemptCount, result.Err)
+						mu.Lock()
 						allSuccess = false
+						mu.Unlock()
 					}
 				}(user.UserID)
 			}

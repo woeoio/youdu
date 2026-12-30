@@ -17,7 +17,7 @@ const (
 func (o *OrgReplace) ReplaceAll(data model.ReplaceAllReq) (string, error) {
 	api := API_PATH_ORG_REPLACE_ALL
 
-	resp, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, data)
+	resp, err := o.client().apiCall(o.context(), api, data)
 	if err != nil {
 		return "", err
 	}
@@ -38,7 +38,7 @@ func (o *OrgReplace) GetJobResult(jobId string) (*model.JobResult, error) {
 		return nil, fmt.Errorf("jobId不能为空")
 	}
 
-	resp, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, nil)
+	resp, err := o.client().apiCall(o.context(), api, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -23,14 +23,7 @@ func (o *Appmsg) SendTextMsg(toUser string, toDept string, content string) error
 		},
 	}
 
-	_, err := Tools.ApiRequest(
-		o.Server,
-		o.Buin,
-		o.AppId,
-		o.EncodedAesKey,
-		API_PATH_APP_MSG,
-		msg,
-	)
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
 	return err
 }
 
@@ -51,14 +44,7 @@ func (o *Appmsg) SendImageMsg(toUser string, toDept string, mediaID string) erro
 		},
 	}
 
-	_, err := Tools.ApiRequest(
-		o.Server,
-		o.Buin,
-		o.AppId,
-		o.EncodedAesKey,
-		API_PATH_APP_MSG,
-		msg,
-	)
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
 	return err
 }
 
@@ -79,14 +65,7 @@ func (o *Appmsg) SendFileMsg(toUser string, toDept string, mediaID string) error
 		},
 	}
 
-	_, err := Tools.ApiRequest(
-		o.Server,
-		o.Buin,
-		o.AppId,
-		o.EncodedAesKey,
-		API_PATH_APP_MSG,
-		msg,
-	)
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
 	return err
 }
 
@@ -110,14 +89,7 @@ func (o *Appmsg) SendMpnewsMsg(toUser string, toDept string, mpnews []model.Mpne
 		Mpnews:  mpnews,
 	}
 
-	_, err := Tools.ApiRequest(
-		o.Server,
-		o.Buin,
-		o.AppId,
-		o.EncodedAesKey,
-		API_PATH_APP_MSG,
-		msg,
-	)
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
 	return err
 }
 
@@ -142,14 +114,7 @@ func (o *Appmsg) SendLinkMsg(toUser string, toDept string, title string, url str
 		},
 	}
 
-	_, err := Tools.ApiRequest(
-		o.Server,
-		o.Buin,
-		o.AppId,
-		o.EncodedAesKey,
-		API_PATH_APP_MSG,
-		msg,
-	)
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
 	return err
 }
 
@@ -172,14 +137,7 @@ func (o *Appmsg) SendExlinkMsg(toUser string, toDept string, exlink []model.Exli
 		Exlink:  exlink,
 	}
 
-	_, err := Tools.ApiRequest(
-		o.Server,
-		o.Buin,
-		o.AppId,
-		o.EncodedAesKey,
-		API_PATH_APP_MSG,
-		msg,
-	)
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
 	return err
 }
 
@@ -215,14 +173,7 @@ func (o *Appmsg) SendSysMsg(toUser string, toDept string, toAllOnlyOnline *bool,
 		},
 	}
 
-	_, err := Tools.ApiRequest(
-		o.Server,
-		o.Buin,
-		o.AppId,
-		o.EncodedAesKey,
-		API_PATH_APP_MSG,
-		sysMsg,
-	)
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, sysMsg)
 	return err
 }
 
@@ -245,14 +196,7 @@ func (o *Appmsg) SendSmsMsg(toUser string, toDept string, from string, content s
 		},
 	}
 
-	_, err := Tools.ApiRequest(
-		o.Server,
-		o.Buin,
-		o.AppId,
-		o.EncodedAesKey,
-		API_PATH_APP_MSG,
-		msg,
-	)
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
 	return err
 }
 
@@ -275,13 +219,6 @@ SendMailMsg 发送邮件消息
 func (o *Appmsg) SendMailMsg(msg model.MailMessage) error {
 	msg.MsgType = "mail"
 
-	_, err := Tools.ApiRequest(
-		o.Server,
-		o.Buin,
-		o.AppId,
-		o.EncodedAesKey,
-		API_PATH_APP_MSG,
-		msg,
-	)
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
 	return err
 }

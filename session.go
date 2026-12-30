@@ -19,7 +19,7 @@ func (o *SessionMsg) SessionCreate(data model.SessionCreateReq) (*model.SessionI
 	if len(data.Member) < 3 {
 		return nil, fmt.Errorf("多人会话成员数必须在3人及以上")
 	}
-	resp, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, data)
+	resp, err := o.client().apiCall(o.context(), api, data)
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +36,7 @@ func (o *SessionMsg) SessionGet(sessionId string) (*model.SessionInfo, error) {
 	if sessionId == "" {
 		return nil, fmt.Errorf("会话ID不能为空")
 	}
-	resp, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, nil)
+	resp, err := o.client().apiCall(o.context(), api, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func (o *SessionMsg) SessionUpdate(data model.SessionUpdateReq) (*model.SessionI
 	if data.SessionId == "" {
 		return nil, fmt.Errorf("会话ID不能为空")
 	}
-	resp, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, data)
+	resp, err := o.client().apiCall(o.context(), api, data)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (o *SessionMsg) SendTextMsg(sessionId string, receiver string, sender strin
 			Content: content,
 		},
 	}
-	_, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, msg)
+	_, err := o.client().apiCall(o.context(), api, msg)
 	return err
 }
 
@@ -98,7 +98,7 @@ func (o *SessionMsg) SendImageMsg(sessionId string, receiver string, sender stri
 			MediaID: mediaID,
 		},
 	}
-	_, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, msg)
+	_, err := o.client().apiCall(o.context(), api, msg)
 	return err
 }
 
@@ -119,7 +119,7 @@ func (o *SessionMsg) SendFileMsg(sessionId string, receiver string, sender strin
 			Size:    fileSize,
 		},
 	}
-	_, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, msg)
+	_, err := o.client().apiCall(o.context(), api, msg)
 	return err
 }
 
@@ -138,7 +138,7 @@ func (o *SessionMsg) SendVoiceMsg(sessionId string, receiver string, sender stri
 			MediaID: mediaID,
 		},
 	}
-	_, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, msg)
+	_, err := o.client().apiCall(o.context(), api, msg)
 	return err
 }
 
@@ -157,6 +157,6 @@ func (o *SessionMsg) SendVideoMsg(sessionId string, receiver string, sender stri
 			MediaID: mediaID,
 		},
 	}
-	_, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, msg)
+	_, err := o.client().apiCall(o.context(), api, msg)
 	return err
 }

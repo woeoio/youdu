@@ -1,6 +1,7 @@
 package youdu
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -9,6 +10,9 @@ type tools struct {
 	Desc string
 }
 
+// Sso 单点登录相关接口配置。
+// Deprecated: YouduDBServer/YouduDBPort/YouduDBUser/YouduDBPassword 与 SaveSecret 仅为兼容旧调用保留，
+// 新代码请使用 Server/Buin/Secret 的 GetLoginLink / GetUserInfoByToken，密钥写入请由业务侧自行处理。
 type Sso struct {
 	Desc            string
 	Server          string
@@ -18,13 +22,20 @@ type Sso struct {
 	YouduDBPort     string
 	YouduDBUser     string
 	YouduDBPassword string
+
+	bound  *Client
+	ctx    context.Context
 }
+
 type Appmsg struct {
 	Desc          string
 	Server        string
 	Buin          int
 	AppId         string
 	EncodedAesKey string
+
+	bound  *Client
+	ctx    context.Context
 }
 
 type orgDept struct {
@@ -42,6 +53,9 @@ type Org struct {
 	EncodedAesKey string
 	Dept          orgDept
 	User          orgUser
+
+	bound  *Client
+	ctx    context.Context
 }
 
 type ThirdAuth struct {
@@ -50,6 +64,9 @@ type ThirdAuth struct {
 	Buin          int
 	AppId         string
 	EncodedAesKey string
+
+	bound  *Client
+	ctx    context.Context
 }
 
 type SessionMsg struct {
@@ -58,6 +75,9 @@ type SessionMsg struct {
 	Buin          int
 	AppId         string
 	EncodedAesKey string
+
+	bound  *Client
+	ctx    context.Context
 }
 
 type OrgReplace struct {
@@ -66,6 +86,9 @@ type OrgReplace struct {
 	Buin          int
 	AppId         string
 	EncodedAesKey string
+
+	bound  *Client
+	ctx    context.Context
 }
 
 type Media struct {
@@ -74,6 +97,9 @@ type Media struct {
 	Buin          int
 	AppId         string
 	EncodedAesKey string
+
+	bound  *Client
+	ctx    context.Context
 }
 
 type Avatar struct {
@@ -82,6 +108,9 @@ type Avatar struct {
 	Buin          int
 	AppId         string
 	EncodedAesKey string
+
+	bound  *Client
+	ctx    context.Context
 }
 
 type PopWindowMsg struct {
@@ -90,6 +119,9 @@ type PopWindowMsg struct {
 	Buin          int
 	AppId         string
 	EncodedAesKey string
+
+	bound  *Client
+	ctx    context.Context
 }
 
 type Badge struct {
@@ -98,6 +130,9 @@ type Badge struct {
 	Buin          int
 	AppId         string
 	EncodedAesKey string
+
+	bound  *Client
+	ctx    context.Context
 }
 
 type MsgExport struct {
@@ -106,14 +141,14 @@ type MsgExport struct {
 	Buin          int
 	AppId         string
 	EncodedAesKey string
+
+	bound  *Client
+	ctx    context.Context
 }
 
 // 实例
 
 var Tools = tools{"youdu tools"}
-
-// var AppMsg = appmsg{"youdu appmsg"}
-// var Org = org{"youdu org", orgDept{"youdu org dept"}, orgUser{"youdu org user"}}
 
 // 全局速率限制器
 var (
@@ -132,7 +167,7 @@ func GetGlobalRateLimiter() *RateLimiter {
 	return globalRateLimiter
 }
 
-// SetGlobalRateLimiter 设置全局速率限制器（支持动态修改）
+// SetGlobalRateLimiter 设置全局速率限制器（支持动态修改，旧限制器会被关闭）
 // rate: 每秒最大请求数
 // window: 时间窗口，默认为1秒
 func SetGlobalRateLimiter(rate int, window time.Duration) {
@@ -152,13 +187,11 @@ func SetGlobalRateLimiter(rate int, window time.Duration) {
 		old.Close()
 	}
 
-	// 确保已初始化
+	// 确保已初始化（避免 GetGlobalRateLimiter 的 Once 覆盖刚设置的值）
 	rlInitOnce.Do(func() {})
 }
 
 // InitGlobalRateLimiter 初始化全局速率限制器（兼容旧接口）
-// rate: 每秒最大请求数
-// window: 时间窗口，默认为1秒
 func InitGlobalRateLimiter(rate int, window time.Duration) {
 	SetGlobalRateLimiter(rate, window)
 }

@@ -32,7 +32,7 @@ func (c *Org) GroupCreate(name string) (string, error) {
 		Name: name,
 	}
 
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	resp, err := c.client().apiCall(c.context(), api, data)
 	if err != nil {
 		return "", err
 	}
@@ -50,7 +50,7 @@ func (c *Org) GroupCreate(name string) (string, error) {
 // 删除群
 func (c *Org) GroupDelete(id string) error {
 	api := fmt.Sprintf("%s?id=%s", API_PATH_GROUP_DELETE, id)
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	_, err := c.client().apiCall(c.context(), api, nil)
 	return err
 }
 
@@ -71,7 +71,7 @@ func (c *Org) GroupUpdate(id string, name string) error {
 		Name: name,
 	}
 
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -80,7 +80,7 @@ func (c *Org) GroupInfoGet(id string) (*model.GroupInfo, error) {
 	api := fmt.Sprintf("%s?id=%s", API_PATH_GROUP_INFO, id)
 	var groupInfo model.GroupInfo
 
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	resp, err := c.client().apiCall(c.context(), api, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (c *Org) GroupListGet(userId string) (*model.GroupList, error) {
 	}
 
 	var groupList model.GroupList
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	resp, err := c.client().apiCall(c.context(), api, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (c *Org) GroupAddMember(id string, userList []string) error {
 		UserList: userList,
 	}
 
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -140,7 +140,7 @@ func (c *Org) GroupDelMember(id string, userList []string) error {
 		UserList: userList,
 	}
 
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -148,7 +148,7 @@ func (c *Org) GroupDelMember(id string, userList []string) error {
 func (c *Org) GroupIsMember(id string, userId string) (bool, error) {
 	api := fmt.Sprintf("%s?id=%s&userId=%s", API_PATH_GROUP_ISMEMBER, id, userId)
 
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	resp, err := c.client().apiCall(c.context(), api, nil)
 	if err != nil {
 		return false, err
 	}

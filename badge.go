@@ -3,8 +3,7 @@ package youdu
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"strings"
+
 	"github.com/woeoio/youdu/model"
 )
 
@@ -19,79 +18,30 @@ func (o *Badge) Set(account string, count int, tip string) error {
 	if account == "" {
 		return fmt.Errorf("成员账号不能为空")
 	}
+	c := o.client()
+	if c == nil {
+		return fmt.Errorf("客户端未初始化")
+	}
 
-	// 解码AES密钥
-	aesKey, err := Tools.DecodeAESKey(o.EncodedAesKey)
+	msgJSON, err := json.Marshal(model.SetNoticeReq{Account: account, Count: count, Tip: tip})
 	if err != nil {
-		return err
+		return fmt.Errorf("序列化消息数据失败: %w", err)
 	}
-
-	// 构造加密前的消息体
-	msgData := model.SetNoticeReq{
-		Account: account,
-		Count:   count,
-		Tip:     tip,
-	}
-	msgJSON, err := json.Marshal(msgData)
+	msgEncrypt, err := c.encryptString(msgJSON)
 	if err != nil {
-		return fmt.Errorf("序列化消息数据失败: %v", err)
+		return fmt.Errorf("加密消息失败: %w", err)
 	}
 
-	// 加密消息
-	msgEncrypt, err := Tools.AesEncrypt(msgJSON, aesKey, o.AppId)
-	if err != nil {
-		return fmt.Errorf("加密消息失败: %v", err)
-	}
-
-	// 构造请求体（角标接口格式：app_id + msg_encrypt）
 	reqBody := struct {
 		AppId      string `json:"app_id"`
 		MsgEncrypt string `json:"msg_encrypt"`
-	}{
-		AppId:      o.AppId,
-		MsgEncrypt: msgEncrypt,
-	}
-	reqData, err := json.Marshal(reqBody)
+	}{AppId: c.cfg.AppId, MsgEncrypt: msgEncrypt}
+
+	res, op, err := c.postJSON(o.context(), API_PATH_SET_NOTICE, reqBody)
 	if err != nil {
-		return fmt.Errorf("序列化请求数据失败: %v", err)
+		return err
 	}
-
-	// 获取accessToken
-	accessToken, err := Tools.GetAccessToken(o.Server, o.Buin, o.AppId, o.EncodedAesKey)
-	if err != nil {
-		return fmt.Errorf("获取access_token失败: %v", err)
-	}
-
-	// 构造请求URL
-	url := fmt.Sprintf("%s%s?accessToken=%s", o.Server, API_PATH_SET_NOTICE, accessToken)
-	GetGlobalRateLimiter().Wait()
-
-	// 发送请求
-	client := getHTTPClient()
-	resp, err := client.Post(url, "application/json", strings.NewReader(string(reqData)))
-	if err != nil {
-		return fmt.Errorf("设置角标失败: %v", err)
-	}
-	defer func() {
-		if resp != nil {
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-		}
-	}()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fmt.Errorf("读取响应body失败: %v", err)
-	}
-
 	// 角标接口响应无加密，直接解析状态码
-	var result model.UniApiResponse
-	if err := json.Unmarshal(body, &result); err != nil {
-		return fmt.Errorf("解析响应数据失败: %v | %s", err, string(body))
-	}
-	if result.ErrCode != 0 {
-		return &APIError{Op: "cgi/set.ent.notice", Code: result.ErrCode, Msg: result.ErrMsg}
-	}
-
-	return nil
+	_, err = c.decodeAPIResult(res, op)
+	return err
 }

@@ -2,16 +2,10 @@ package youdu
 
 import (
 	"context"
-	"crypto/tls"
-	"encoding/json"
-	"fmt"
 	"io"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/woeoio/youdu/model"
 )
 
 const (
@@ -52,13 +46,11 @@ func isRetryableError(err error) bool {
 	if err == nil {
 		return false
 	}
-	// token 失效在 ApiRequest 内部单独处理一次，这里不重复重试
+	// token 失效在 send 内部单独处理一次（刷新后重试），这里不重复重试
 	if apiErr, ok := AsAPIError(err); ok && apiErr.IsTokenInvalid() {
 		return false
 	}
-	errMsg := err.Error()
-
-	// 系统繁忙/网络类错误
+	errMsg := strings.ToLower(err.Error())
 	retryableErrors := []string{
 		"system busy",
 		"系统繁忙",
@@ -68,15 +60,18 @@ func isRetryableError(err error) bool {
 		"temporary failure",
 		"service unavailable",
 		"connection reset",
+		"connection refused",
 		"eof",
+		"http 500",
+		"http 502",
+		"http 503",
+		"http 504",
 	}
-
 	for _, retryableErr := range retryableErrors {
-		if strings.Contains(strings.ToLower(errMsg), strings.ToLower(retryableErr)) {
+		if strings.Contains(errMsg, strings.ToLower(retryableErr)) {
 			return true
 		}
 	}
-
 	return false
 }
 
@@ -95,7 +90,7 @@ func calculateRetryDelay(retryCount int, config RetryConfig) time.Duration {
 	return delay
 }
 
-// ApiRequestWithRetry 带重试的API请求（同步版本）
+// ApiRequestWithRetry 带重试的API请求（同步版本，兼容旧入口）
 func (o *tools) ApiRequestWithRetry(
 	apiServer string,
 	buin int,
@@ -106,7 +101,6 @@ func (o *tools) ApiRequestWithRetry(
 	config RetryConfig,
 ) ([]byte, error) {
 	var lastErr error
-
 	for i := 0; i <= config.MaxRetries; i++ {
 		resp, err := o.ApiRequest(apiServer, buin, appId, encodedAesKey, apiPath, data)
 		if err == nil {
@@ -122,7 +116,7 @@ func (o *tools) ApiRequestWithRetry(
 	return nil, lastErr
 }
 
-// ApiRequestAsyncWithRetry 带重试的异步API请求
+// ApiRequestAsyncWithRetry 带重试的异步API请求（兼容旧入口）
 func (o *tools) ApiRequestAsyncWithRetry(
 	ctx context.Context,
 	apiServer string,
@@ -134,17 +128,13 @@ func (o *tools) ApiRequestAsyncWithRetry(
 	config RetryConfig,
 ) <-chan RetryResult {
 	resultChan := make(chan RetryResult, 1)
-
 	go func() {
 		defer close(resultChan)
 
 		var lastErr error
-		var resp []byte
 		var attemptCount int
-
 		for i := 0; i <= config.MaxRetries; i++ {
 			attemptCount++
-
 			select {
 			case <-ctx.Done():
 				resultChan <- RetryResult{Success: false, AttemptCount: attemptCount, Err: ctx.Err()}
@@ -152,30 +142,23 @@ func (o *tools) ApiRequestAsyncWithRetry(
 			default:
 			}
 
-			resp, lastErr = o.ApiRequest(apiServer, buin, appId, encodedAesKey, apiPath, data)
-			if lastErr == nil {
+			resp, err := o.ApiRequest(apiServer, buin, appId, encodedAesKey, apiPath, data)
+			if err == nil {
 				resultChan <- RetryResult{Success: true, Data: resp, AttemptCount: attemptCount}
 				return
 			}
-
-			if i < config.MaxRetries && config.EnableRetry && isRetryableError(lastErr) {
-				delay := calculateRetryDelay(i+1, config)
-				timer := time.NewTimer(delay)
-				select {
-				case <-timer.C:
-				case <-ctx.Done():
-					timer.Stop()
-					resultChan <- RetryResult{Success: false, AttemptCount: attemptCount, Err: ctx.Err()}
+			lastErr = err
+			if i < config.MaxRetries && config.EnableRetry && isRetryableError(err) {
+				if err := sleepWithContext(ctx, calculateRetryDelay(i+1, config)); err != nil {
+					resultChan <- RetryResult{Success: false, AttemptCount: attemptCount, Err: err}
 					return
 				}
 				continue
 			}
 			break
 		}
-
 		resultChan <- RetryResult{Success: false, AttemptCount: attemptCount, Err: lastErr}
 	}()
-
 	return resultChan
 }
 
@@ -249,7 +232,7 @@ func (rl *RateLimiter) Wait() {
 // WaitContext 等待获取令牌，支持 context 取消
 func (rl *RateLimiter) WaitContext(ctx context.Context) error {
 	if ctx == nil {
-		rl.Wait()
+		<-rl.tokens
 		return nil
 	}
 	select {
@@ -286,30 +269,7 @@ func DefaultRateLimiter() *RateLimiter {
 	return NewRateLimiter(DefaultRateLimit, DefaultRateLimitWindow)
 }
 
-var (
-	httpClient     *http.Client
-	httpClientOnce sync.Once
-)
-
-// getHTTPClient 获取全局复用的HTTP客户端
-func getHTTPClient() *http.Client {
-	httpClientOnce.Do(func() {
-		tr := &http.Transport{
-			TLSClientConfig:     &tls.Config{InsecureSkipVerify: true}, // 有度私有化部署普遍使用自签名证书
-			MaxIdleConns:        100,
-			MaxIdleConnsPerHost: 10,
-			IdleConnTimeout:     90 * time.Second,
-			DisableKeepAlives:   false,
-		}
-		httpClient = &http.Client{
-			Transport: tr,
-			Timeout:   DefaultTimeout,
-		}
-	})
-	return httpClient
-}
-
-// ApiRequest 通用的有度API请求函数（兼容旧入口，内部使用全局状态）
+// ApiRequest 通用的有度API请求函数（兼容旧入口：共享全局 token 缓存与限速器）
 func (o *tools) ApiRequest(
 	apiServer string,
 	buin int,
@@ -318,116 +278,7 @@ func (o *tools) ApiRequest(
 	apiPath string,
 	data interface{},
 ) ([]byte, error) {
-
-	// 解码AES密钥（失败时无需请求）
-	aesKey, err := o.DecodeAESKey(encodedAesKey)
-	if err != nil {
-		return nil, err
-	}
-
-	var lastErr error
-	// token 失效（100001/100002）时清缓存重试一次
-	for attempt := 0; attempt < 2; attempt++ {
-		if err := GetGlobalRateLimiter().WaitContext(context.Background()); err != nil {
-			return nil, err
-		}
-
-		accessToken, err := o.GetAccessToken(apiServer, buin, appId, encodedAesKey)
-		if err != nil {
-			return nil, fmt.Errorf("获取access_token失败: %w", err)
-		}
-
-		result, err := o.requestOnce(apiServer, apiPath, accessToken, buin, appId, aesKey, data)
-		if err != nil {
-			return nil, err
-		}
-
-		if result.ErrCode != 0 {
-			apiErr := &APIError{Op: strings.TrimPrefix(strings.SplitN(apiPath, "?", 2)[0], "/"), Code: result.ErrCode, Msg: result.ErrMsg}
-			if apiErr.IsTokenInvalid() && attempt == 0 {
-				invalidateAccessToken(apiServer, buin, appId)
-				lastErr = apiErr
-				continue
-			}
-			return nil, apiErr
-		}
-
-		if result.Encrypt != "" {
-			decrypt, err := o.AesDecrypt(result.Encrypt, aesKey, appId)
-			if err != nil {
-				return nil, fmt.Errorf("解密响应密文失败: %w", err)
-			}
-			return decrypt.Data, nil
-		}
-		return nil, nil
-	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
-	return nil, fmt.Errorf("请求失败")
-}
-
-// requestOnce 执行一次 API 请求并解析通用响应外层结构。
-func (o *tools) requestOnce(
-	apiServer, apiPath, accessToken string,
-	buin int,
-	appId string,
-	aesKey []byte,
-	data interface{},
-) (*model.UniApiResponse, error) {
-	span := "?"
-	if strings.Contains(apiPath, "?") {
-		span = "&"
-	}
-	url := fmt.Sprintf("%s%s%saccessToken=%s", strings.TrimRight(apiServer, "/"), apiPath, span, accessToken)
-	client := getHTTPClient()
-
-	var resp *http.Response
-	var err error
-	if data == nil {
-		req, reqErr := http.NewRequest(http.MethodGet, url, nil)
-		if reqErr != nil {
-			return nil, fmt.Errorf("构造请求失败: %w", reqErr)
-		}
-		resp, err = client.Do(req)
-	} else {
-		msgJSON, marshalErr := json.Marshal(data)
-		if marshalErr != nil {
-			return nil, fmt.Errorf("请求数据序列化失败: %w", marshalErr)
-		}
-		encrypt, encErr := o.AesEncrypt(msgJSON, aesKey, appId)
-		if encErr != nil {
-			return nil, fmt.Errorf("加密请求数据失败: %w", encErr)
-		}
-		reqBody, bodyErr := json.Marshal(model.UniApiRequest{Buin: buin, AppId: appId, Encrypt: encrypt})
-		if bodyErr != nil {
-			return nil, fmt.Errorf("请求数据序列化失败: %w", bodyErr)
-		}
-		req, reqErr := http.NewRequest(http.MethodPost, url, strings.NewReader(string(reqBody)))
-		if reqErr != nil {
-			return nil, fmt.Errorf("构造请求失败: %w", reqErr)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		resp, err = client.Do(req)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("发送API请求失败: %w", err)
-	}
-	defer drainAndClose(resp.Body)
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("读取响应body失败: %w", err)
-	}
-	if len(body) == 0 {
-		return &model.UniApiResponse{}, nil
-	}
-	var result model.UniApiResponse
-	if err := json.Unmarshal(body, &result); err != nil {
-		// 不把请求体（含明文/密文）拼进错误，避免日志泄露
-		return nil, fmt.Errorf("解析响应数据失败（HTTP %d，body=%s）: %w", resp.StatusCode, truncateForLog(body, 256), err)
-	}
-	return &result, nil
+	return clientFromLegacy(apiServer, buin, appId, encodedAesKey).apiCall(context.Background(), apiPath, data)
 }
 
 // drainAndClose 读尽并关闭响应体，保证连接可复用

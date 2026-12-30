@@ -1,7 +1,9 @@
 package youdu
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -38,17 +40,17 @@ type tokenData struct {
 }
 
 var (
+	// tokenStore 旧式结构体与 Tools 入口共享的全局 token 缓存
 	tokenStore = &tokenCache{
 		tokens: make(map[string]*tokenInfo),
 	}
 )
 
-// generateCacheKey 生成缓存key
+// generateCacheKey 生成缓存 key
 func generateCacheKey(server string, buin int, appId string) string {
 	return fmt.Sprintf("%s_%d_%s", strings.TrimRight(server, "/"), buin, appId)
 }
 
-// get 读取有效缓存
 func (t *tokenCache) get(key string) (string, bool) {
 	t.mutex.RLock()
 	defer t.mutex.RUnlock()
@@ -58,23 +60,10 @@ func (t *tokenCache) get(key string) (string, bool) {
 	return "", false
 }
 
-// set 写入缓存
-func (t *tokenCache) set(key string, token string, ttl time.Duration) {
-	t.mutex.Lock()
-	t.tokens[key] = &tokenInfo{accessToken: token, expireTime: time.Now().Add(ttl)}
-	t.mutex.Unlock()
-}
-
-// invalidate 使某个应用的 token 失效（用于 100001/100002 错误后重试）
 func (t *tokenCache) invalidate(key string) {
 	t.mutex.Lock()
 	delete(t.tokens, key)
 	t.mutex.Unlock()
-}
-
-// invalidateAccessToken 按请求参数失效全局缓存中的 token
-func invalidateAccessToken(server string, buin int, appId string) {
-	tokenStore.invalidate(generateCacheKey(server, buin, appId))
 }
 
 // tokenCacheTTL 计算缓存有效期：提前 300 秒过期；有效期本身很短时按 80% 计算，避免缓存立即过期反复取 token。
@@ -94,51 +83,68 @@ func tokenCacheTTL(expireIn int) time.Duration {
 	return ttl
 }
 
-// GetAccessToken 获取有度服务器访问凭证
-// 如果凭证在有效期内，直接返回缓存的凭证
-// 如果凭证过期或未缓存，则重新获取
-func (o *tools) GetAccessToken(apiServer string, buin int, appId string, encodedAesKey string) (string, error) {
-	cacheKey := generateCacheKey(apiServer, buin, appId)
+func (c *Client) cacheKey() string {
+	return generateCacheKey(c.cfg.Server, c.cfg.Buin, c.cfg.AppId)
+}
 
-	if token, ok := tokenStore.get(cacheKey); ok {
+// invalidateToken 使当前客户端的 token 缓存失效。
+func (c *Client) invalidateToken() {
+	c.tokens().invalidate(c.cacheKey())
+}
+
+// waitLimiter 按客户端模式等待限速令牌（独立客户端使用自己的限速器；旧式客户端走全局限速器）。
+func (c *Client) waitLimiter(ctx context.Context) error {
+	if c.ownLimiter != nil || c.ownTokens == nil {
+		return c.limiter().WaitContext(ctx)
+	}
+	return nil
+}
+
+// accessToken 获取有效 accessToken（带缓存、并发去重、限速与 context 支持）。
+func (c *Client) accessToken(ctx context.Context) (string, error) {
+	ctx = contextOrBackground(ctx)
+	store := c.tokens()
+	cacheKey := c.cacheKey()
+
+	if token, ok := store.get(cacheKey); ok {
 		return token, nil
 	}
 
-	// 需要重新获取 token（加写锁防并发重复取）
-	tokenStore.mutex.Lock()
-	defer tokenStore.mutex.Unlock()
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
 
-	// 双重检查
-	if info, exists := tokenStore.tokens[cacheKey]; exists && info.accessToken != "" && time.Now().Before(info.expireTime) {
+	// 双重检查，防止在等待锁期间其他 goroutine 已更新 token
+	if info, exists := store.tokens[cacheKey]; exists && info.accessToken != "" && time.Now().Before(info.expireTime) {
 		return info.accessToken, nil
 	}
 
-	aesKey, err := o.DecodeAESKey(encodedAesKey)
+	aesKey, err := c.key()
 	if err != nil {
 		return "", err
 	}
 
 	timestamp := fmt.Sprintf("%d", time.Now().Unix())
-	encrypt, err := o.AesEncrypt([]byte(timestamp), aesKey, appId)
+	encrypt, err := Tools.AesEncrypt([]byte(timestamp), aesKey, c.cfg.AppId)
 	if err != nil {
 		return "", fmt.Errorf("加密请求数据失败: %w", err)
 	}
-
-	reqData, err := json.Marshal(tokenRequest{Buin: buin, AppId: appId, Encrypt: encrypt})
+	reqData, err := json.Marshal(tokenRequest{Buin: c.cfg.Buin, AppId: c.cfg.AppId, Encrypt: encrypt})
 	if err != nil {
 		return "", fmt.Errorf("序列化请求数据失败: %w", err)
 	}
 
-	// 解码、限速
-	GetGlobalRateLimiter().Wait()
+	if err := c.waitLimiter(ctx); err != nil {
+		return "", err
+	}
 
-	client := getHTTPClient()
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/cgi/gettoken", strings.TrimRight(apiServer, "/")), strings.NewReader(string(reqData)))
+	url := strings.TrimRight(c.cfg.Server, "/") + "/cgi/gettoken"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(string(reqData)))
 	if err != nil {
 		return "", fmt.Errorf("构造获取access_token请求失败: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
+
+	resp, err := c.http().Do(req)
 	if err != nil {
 		return "", fmt.Errorf("请求access_token失败: %w", err)
 	}
@@ -156,8 +162,11 @@ func (o *tools) GetAccessToken(apiServer string, buin int, appId string, encoded
 	if result.ErrCode != 0 {
 		return "", &APIError{Op: "cgi/gettoken", Code: result.ErrCode, Msg: result.ErrMsg}
 	}
+	if result.Encrypt == "" {
+		return "", errors.New("获取access_token失败: 响应缺少 encrypt 字段")
+	}
 
-	decrypted, err := o.AesDecrypt(result.Encrypt, aesKey, appId)
+	decrypted, err := Tools.AesDecrypt(result.Encrypt, aesKey, c.cfg.AppId)
 	if err != nil {
 		return "", fmt.Errorf("解密响应数据失败: %w", err)
 	}
@@ -167,13 +176,17 @@ func (o *tools) GetAccessToken(apiServer string, buin int, appId string, encoded
 		return "", fmt.Errorf("解析token数据失败: %w", err)
 	}
 	if tokenResp.AccessToken == "" {
-		return "", fmt.Errorf("获取access_token失败: 服务端返回空 token")
+		return "", errors.New("获取access_token失败: 服务端返回空 token")
 	}
 
-	ttl := tokenCacheTTL(tokenResp.ExpireIn)
-	tokenStore.tokens[cacheKey] = &tokenInfo{
+	store.tokens[cacheKey] = &tokenInfo{
 		accessToken: tokenResp.AccessToken,
-		expireTime:  time.Now().Add(ttl),
+		expireTime:  time.Now().Add(tokenCacheTTL(tokenResp.ExpireIn)),
 	}
 	return tokenResp.AccessToken, nil
+}
+
+// GetAccessToken 获取有度服务器访问凭证（兼容旧入口，共享全局 token 缓存与全局限速器）
+func (o *tools) GetAccessToken(apiServer string, buin int, appId string, encodedAesKey string) (string, error) {
+	return clientFromLegacy(apiServer, buin, appId, encodedAesKey).accessToken(context.Background())
 }

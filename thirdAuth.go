@@ -36,7 +36,7 @@ func (o *ThirdAuth) SetAuth(userId string, authType int, password string) error 
 		Passwd:   passwd,
 	}
 
-	_, err := Tools.ApiRequest(o.Server, o.Buin, o.AppId, o.EncodedAesKey, api, data)
+	_, err := o.client().apiCall(o.context(), api, data)
 	return err
 }
 
@@ -50,7 +50,7 @@ func (o *ThirdAuth) SetAuth(userId string, authType int, password string) error 
     "passwd": ${passwd}
 }
 */
-type tThirdAuthData struct {
+type ThirdAuthData struct {
 	FromUser   string `json:"fromUser"`
 	CreateTime int64  `json:"createTime"`
 	PackageId  string `json:"packageId"`
@@ -58,15 +58,18 @@ type tThirdAuthData struct {
 	Password   string `json:"passwd"`
 }
 
-func (o *ThirdAuth) DecodeAuthData(encrypt string) (tThirdAuthData, error) {
-	raw, err := Tools.AesDecryptByBase64Key(encrypt, o.EncodedAesKey, o.AppId)
+// tThirdAuthData 保留未导出别名以兼容旧代码。
+type tThirdAuthData = ThirdAuthData
+
+func (o *ThirdAuth) DecodeAuthData(encrypt string) (ThirdAuthData, error) {
+	raw, err := o.client().decryptString(encrypt)
 	if err != nil {
-		return tThirdAuthData{}, err
+		return ThirdAuthData{}, err
 	}
-	var data tThirdAuthData
-	err = json.Unmarshal(raw.Data, &data)
+	var data ThirdAuthData
+	err = json.Unmarshal(raw, &data)
 	if err != nil {
-		return tThirdAuthData{}, err
+		return ThirdAuthData{}, err
 	}
 	return data, nil
 }

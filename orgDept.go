@@ -20,7 +20,7 @@ const (
 func (c *Org) DepartmentCreate(data model.DepartmentInfo) (int, error) {
 	api := API_PATH_DEPT_CREATE
 
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	resp, err := c.client().apiCall(c.context(), api, data)
 	if err != nil {
 		return 0, err
 	}
@@ -39,7 +39,7 @@ func (c *Org) DepartmentCreate(data model.DepartmentInfo) (int, error) {
 func (c *Org) DepartmentCreateWithRetry(data model.DepartmentInfo, config RetryConfig) (int, error) {
 	api := API_PATH_DEPT_CREATE
 
-	resp, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data, config)
+	resp, _, err := c.client().apiCallWithRetry(c.context(), api, data, config)
 	if err != nil {
 		return 0, err
 	}
@@ -63,35 +63,33 @@ func (c *Org) DepartmentCreateAsync(ctx context.Context, data model.DepartmentIn
 		defer close(resultChan)
 
 		api := API_PATH_DEPT_CREATE
-		apiResultChan := Tools.ApiRequestAsyncWithRetry(ctx, c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data, config)
-
-		result := <-apiResultChan
-		if result.Success {
-			var createResult struct {
-				Id int `json:"id"`
-			}
-			if err := json.Unmarshal(result.Data, &createResult); err != nil {
-				resultChan <- DepartmentCreateResult{
-					Success:      false,
-					Id:           0,
-					AttemptCount: result.AttemptCount,
-					Err:          err,
-				}
-				return
-			}
-			resultChan <- DepartmentCreateResult{
-				Success:      true,
-				Id:           createResult.Id,
-				AttemptCount: result.AttemptCount,
-				Err:          nil,
-			}
-		} else {
+		resp, attempts, err := c.client().apiCallWithRetry(ctx, api, data, config)
+		if err != nil {
 			resultChan <- DepartmentCreateResult{
 				Success:      false,
 				Id:           0,
-				AttemptCount: result.AttemptCount,
-				Err:          result.Err,
+				AttemptCount: attempts,
+				Err:          err,
 			}
+			return
+		}
+		var createResult struct {
+			Id int `json:"id"`
+		}
+		if err := json.Unmarshal(resp, &createResult); err != nil {
+			resultChan <- DepartmentCreateResult{
+				Success:      false,
+				Id:           0,
+				AttemptCount: attempts,
+				Err:          err,
+			}
+			return
+		}
+		resultChan <- DepartmentCreateResult{
+			Success:      true,
+			Id:           createResult.Id,
+			AttemptCount: attempts,
+			Err:          nil,
 		}
 	}()
 
@@ -117,7 +115,7 @@ func (c *Org) DepartmentUpdate(data model.DepartmentInfo) error {
 	if data.Name == "" {
 		return fmt.Errorf("部门名称不能为空")
 	}
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -132,7 +130,7 @@ func (c *Org) DepartmentUpdateWithRetry(data model.DepartmentInfo, config RetryC
 	if data.Name == "" {
 		return fmt.Errorf("部门名称不能为空")
 	}
-	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data, config)
+	_, _, err := c.client().apiCallWithRetry(c.context(), api, data, config)
 	return err
 }
 
@@ -161,10 +159,8 @@ func (c *Org) DepartmentUpdateAsync(ctx context.Context, data model.DepartmentIn
 		}
 
 		api := API_PATH_DEPT_UPDATE
-		apiResultChan := Tools.ApiRequestAsyncWithRetry(ctx, c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data, config)
-
-		result := <-apiResultChan
-		resultChan <- result
+		_, attempts, err := c.client().apiCallWithRetry(ctx, api, data, config)
+		resultChan <- RetryResult{Success: err == nil, AttemptCount: attempts, Err: err}
 	}()
 
 	return resultChan
@@ -177,7 +173,7 @@ func (c *Org) DepartmentDelete(id int) error {
 	if id <= 0 {
 		return fmt.Errorf("部门ID必须大于0")
 	}
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	_, err := c.client().apiCall(c.context(), api, nil)
 	return err
 }
 
@@ -188,7 +184,7 @@ func (c *Org) DepartmentDeleteWithRetry(id int, config RetryConfig) error {
 	if id <= 0 {
 		return fmt.Errorf("部门ID必须大于0")
 	}
-	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
+	_, _, err := c.client().apiCallWithRetry(c.context(), api, nil, config)
 	return err
 }
 
@@ -210,10 +206,8 @@ func (c *Org) DepartmentDeleteAsync(ctx context.Context, id int, config RetryCon
 		}
 
 		api := fmt.Sprintf("%s?id=%d", API_PATH_DEPT_DELETE, id)
-		apiResultChan := Tools.ApiRequestAsyncWithRetry(ctx, c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
-
-		result := <-apiResultChan
-		resultChan <- result
+		_, attempts, err := c.client().apiCallWithRetry(ctx, api, nil, config)
+		resultChan <- RetryResult{Success: err == nil, AttemptCount: attempts, Err: err}
 	}()
 
 	return resultChan
@@ -224,7 +218,7 @@ func (c *Org) DepartmentListGet(id int) (*model.DepartmentList, error) {
 	api := fmt.Sprintf("%s?id=%d", API_PATH_DEPT_LIST, id)
 	var deptList model.DepartmentList
 
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	resp, err := c.client().apiCall(c.context(), api, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +235,7 @@ func (c *Org) DepartmentListGetWithRetry(id int, config RetryConfig) (*model.Dep
 	api := fmt.Sprintf("%s?id=%d", API_PATH_DEPT_LIST, id)
 	var deptList model.DepartmentList
 
-	resp, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
+	resp, _, err := c.client().apiCallWithRetry(c.context(), api, nil, config)
 	if err != nil {
 		return nil, err
 	}
@@ -262,33 +256,31 @@ func (c *Org) DepartmentListGetAsync(ctx context.Context, id int, config RetryCo
 		defer close(resultChan)
 
 		api := fmt.Sprintf("%s?id=%d", API_PATH_DEPT_LIST, id)
-		apiResultChan := Tools.ApiRequestAsyncWithRetry(ctx, c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil, config)
-
-		result := <-apiResultChan
-		if result.Success {
-			var deptList model.DepartmentList
-			if err := json.Unmarshal(result.Data, &deptList); err != nil {
-				resultChan <- DepartmentListResult{
-					Success:      false,
-					Data:         nil,
-					AttemptCount: result.AttemptCount,
-					Err:          err,
-				}
-				return
-			}
-			resultChan <- DepartmentListResult{
-				Success:      true,
-				Data:         &deptList,
-				AttemptCount: result.AttemptCount,
-				Err:          nil,
-			}
-		} else {
+		resp, attempts, err := c.client().apiCallWithRetry(ctx, api, nil, config)
+		if err != nil {
 			resultChan <- DepartmentListResult{
 				Success:      false,
 				Data:         nil,
-				AttemptCount: result.AttemptCount,
-				Err:          result.Err,
+				AttemptCount: attempts,
+				Err:          err,
 			}
+			return
+		}
+		var deptList model.DepartmentList
+		if err := json.Unmarshal(resp, &deptList); err != nil {
+			resultChan <- DepartmentListResult{
+				Success:      false,
+				Data:         nil,
+				AttemptCount: attempts,
+				Err:          err,
+			}
+			return
+		}
+		resultChan <- DepartmentListResult{
+			Success:      true,
+			Data:         &deptList,
+			AttemptCount: attempts,
+			Err:          nil,
 		}
 	}()
 
@@ -307,11 +299,11 @@ type DepartmentListResult struct {
 // 参数： alias 部门alias。携带时查询该alias对应的部门id。不带alias参数时查询全部映射关系。
 func (c *Org) DepartmentAliasListGet(alias string) (*model.DepartmentAliasList, error) {
 	api := API_PATH_DEPT_GETID
-	if alias == "" {
+	if alias != "" {
 		api = fmt.Sprintf("%s?alias=%s", api, alias)
 	}
 
-	resp, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, nil)
+	resp, err := c.client().apiCall(c.context(), api, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +320,7 @@ func (c *Org) DepartmentAliasListGet(alias string) (*model.DepartmentAliasList, 
 func (c *Org) DepartmentSortUpdate(data model.DepartmentSort) error {
 	api := API_PATH_DEPT_SORT
 
-	_, err := Tools.ApiRequest(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data)
+	_, err := c.client().apiCall(c.context(), api, data)
 	return err
 }
 
@@ -336,7 +328,7 @@ func (c *Org) DepartmentSortUpdate(data model.DepartmentSort) error {
 func (c *Org) DepartmentSortUpdateWithRetry(data model.DepartmentSort, config RetryConfig) error {
 	api := API_PATH_DEPT_SORT
 
-	_, err := Tools.ApiRequestWithRetry(c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data, config)
+	_, _, err := c.client().apiCallWithRetry(c.context(), api, data, config)
 	return err
 }
 
@@ -349,10 +341,8 @@ func (c *Org) DepartmentSortUpdateAsync(ctx context.Context, data model.Departme
 		defer close(resultChan)
 
 		api := API_PATH_DEPT_SORT
-		apiResultChan := Tools.ApiRequestAsyncWithRetry(ctx, c.Server, c.Buin, c.AppId, c.EncodedAesKey, api, data, config)
-
-		result := <-apiResultChan
-		resultChan <- result
+		_, attempts, err := c.client().apiCallWithRetry(ctx, api, data, config)
+		resultChan <- RetryResult{Success: err == nil, AttemptCount: attempts, Err: err}
 	}()
 
 	return resultChan
