@@ -1,10 +1,50 @@
 package youdu
 
 import (
+	"fmt"
+	"unicode/utf8"
+
 	"github.com/woeoio/youdu/model"
 )
 
 const API_PATH_APP_MSG string = "/cgi/msg/send"
+
+// truncateRunes 截取字符串至最多 max 个字符（按 Unicode 字符计），用于与官方“超出部分将自动截取”行为保持一致。
+func truncateRunes(s string, max int) string {
+	if max <= 0 || utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:max])
+}
+
+// sendAppMsg 校验接收者并发送一条应用消息。
+func (o *Appmsg) sendAppMsg(toUser, toDept string, msg any) error {
+	if err := validateTargets(toUser, toDept); err != nil {
+		return err
+	}
+	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
+	return err
+}
+
+// sendAppMsgBatches 按 Receiver 自动分批发送应用消息；build 根据每批的 toUser/toDept 构造消息体。
+func (o *Appmsg) sendAppMsgBatches(r Receiver, build func(toUser, toDept string) any) error {
+	batches, err := r.Batches()
+	if err != nil {
+		return err
+	}
+	for i, b := range batches {
+		_, callErr := o.client().apiCall(o.context(), API_PATH_APP_MSG, build(b.toUserString(), b.toDeptString()))
+		if callErr != nil {
+			if len(batches) == 1 {
+				return callErr
+			}
+			return fmt.Errorf("发送应用消息第 %d/%d 批失败（用户 %d 个、部门 %d 个）: %w",
+				i+1, len(batches), len(b.Users), len(b.Depts), callErr)
+		}
+	}
+	return nil
+}
 
 /*
 SendTextMsg 发送文本消息
@@ -14,6 +54,7 @@ SendTextMsg 发送文本消息
 	content: 消息文本内容，支持表情，最长不超过600个字符，超出部分将自动截取
 */
 func (o *Appmsg) SendTextMsg(toUser string, toDept string, content string) error {
+	content = truncateRunes(content, MaxAppMsgTextLen)
 	msg := model.TextMessage{
 		ToUser:  toUser,
 		ToDept:  toDept,
@@ -22,9 +63,18 @@ func (o *Appmsg) SendTextMsg(toUser string, toDept string, content string) error
 			Content: content,
 		},
 	}
+	return o.sendAppMsg(toUser, toDept, msg)
+}
 
-	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
-	return err
+// SendTextMsgTo 使用 Receiver 发送文本消息，超出单次上限时自动分批。
+func (o *Appmsg) SendTextMsgTo(r Receiver, content string) error {
+	content = truncateRunes(content, MaxAppMsgTextLen)
+	return o.sendAppMsgBatches(r, func(toUser, toDept string) any {
+		return model.TextMessage{
+			ToUser: toUser, ToDept: toDept, MsgType: "text",
+			Text: model.TextMessageText{Content: content},
+		}
+	})
 }
 
 /*
@@ -43,9 +93,17 @@ func (o *Appmsg) SendImageMsg(toUser string, toDept string, mediaID string) erro
 			MediaID: mediaID,
 		},
 	}
+	return o.sendAppMsg(toUser, toDept, msg)
+}
 
-	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
-	return err
+// SendImageMsgTo 使用 Receiver 发送图片消息，超出单次上限时自动分批。
+func (o *Appmsg) SendImageMsgTo(r Receiver, mediaID string) error {
+	return o.sendAppMsgBatches(r, func(toUser, toDept string) any {
+		return model.ImageMessage{
+			ToUser: toUser, ToDept: toDept, MsgType: "image",
+			Image: model.ImageMessageImage{MediaID: mediaID},
+		}
+	})
 }
 
 /*
@@ -64,9 +122,17 @@ func (o *Appmsg) SendFileMsg(toUser string, toDept string, mediaID string) error
 			MediaID: mediaID,
 		},
 	}
+	return o.sendAppMsg(toUser, toDept, msg)
+}
 
-	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
-	return err
+// SendFileMsgTo 使用 Receiver 发送文件消息，超出单次上限时自动分批。
+func (o *Appmsg) SendFileMsgTo(r Receiver, mediaID string) error {
+	return o.sendAppMsgBatches(r, func(toUser, toDept string) any {
+		return model.FileMessage{
+			ToUser: toUser, ToDept: toDept, MsgType: "file",
+			File: model.FileMessageFile{MediaID: mediaID},
+		}
+	})
 }
 
 /*
@@ -82,15 +148,28 @@ SendMpnewsMsg 发送图文消息
 		showFront: 正文是否显示封面图片。1：显示，0：不显示
 */
 func (o *Appmsg) SendMpnewsMsg(toUser string, toDept string, mpnews []model.MpnewsItem) error {
+	if len(mpnews) > MaxMpnewsItems {
+		return fmt.Errorf("mpnews 图文数量 %d 超过上限 %d", len(mpnews), MaxMpnewsItems)
+	}
 	msg := model.MpnewsMessage{
 		ToUser:  toUser,
 		ToDept:  toDept,
 		MsgType: "mpnews",
 		Mpnews:  mpnews,
 	}
+	return o.sendAppMsg(toUser, toDept, msg)
+}
 
-	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
-	return err
+// SendMpnewsMsgTo 使用 Receiver 发送图文消息，超出单次上限时自动分批。
+func (o *Appmsg) SendMpnewsMsgTo(r Receiver, mpnews []model.MpnewsItem) error {
+	if len(mpnews) > MaxMpnewsItems {
+		return fmt.Errorf("mpnews 图文数量 %d 超过上限 %d", len(mpnews), MaxMpnewsItems)
+	}
+	return o.sendAppMsgBatches(r, func(toUser, toDept string) any {
+		return model.MpnewsMessage{
+			ToUser: toUser, ToDept: toDept, MsgType: "mpnews", Mpnews: mpnews,
+		}
+	})
 }
 
 /*
@@ -113,9 +192,17 @@ func (o *Appmsg) SendLinkMsg(toUser string, toDept string, title string, url str
 			Action: action,
 		},
 	}
+	return o.sendAppMsg(toUser, toDept, msg)
+}
 
-	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
-	return err
+// SendLinkMsgTo 使用 Receiver 发送隐式链接消息，超出单次上限时自动分批。
+func (o *Appmsg) SendLinkMsgTo(r Receiver, title string, url string, action int) error {
+	return o.sendAppMsgBatches(r, func(toUser, toDept string) any {
+		return model.LinkMessage{
+			ToUser: toUser, ToDept: toDept, MsgType: "link",
+			Link: model.LinkMessageLink{Title: title, URL: url, Action: action},
+		}
+	})
 }
 
 /*
@@ -130,15 +217,28 @@ SendExlinkMsg 发送外链消息
 		digest: 摘要，最长不超过120个字符
 */
 func (o *Appmsg) SendExlinkMsg(toUser string, toDept string, exlink []model.ExlinkItem) error {
+	if len(exlink) > MaxExlinkItems {
+		return fmt.Errorf("exlink 外链数量 %d 超过上限 %d", len(exlink), MaxExlinkItems)
+	}
 	msg := model.ExlinkMessage{
 		ToUser:  toUser,
 		ToDept:  toDept,
 		MsgType: "exlink",
 		Exlink:  exlink,
 	}
+	return o.sendAppMsg(toUser, toDept, msg)
+}
 
-	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
-	return err
+// SendExlinkMsgTo 使用 Receiver 发送外链消息，超出单次上限时自动分批。
+func (o *Appmsg) SendExlinkMsgTo(r Receiver, exlink []model.ExlinkItem) error {
+	if len(exlink) > MaxExlinkItems {
+		return fmt.Errorf("exlink 外链数量 %d 超过上限 %d", len(exlink), MaxExlinkItems)
+	}
+	return o.sendAppMsgBatches(r, func(toUser, toDept string) any {
+		return model.ExlinkMessage{
+			ToUser: toUser, ToDept: toDept, MsgType: "exlink", Exlink: exlink,
+		}
+	})
 }
 
 /*
@@ -173,8 +273,21 @@ func (o *Appmsg) SendSysMsg(toUser string, toDept string, toAllOnlyOnline *bool,
 		},
 	}
 
-	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, sysMsg)
-	return err
+	return o.sendAppMsg(toUser, toDept, sysMsg)
+}
+
+// SendSysMsgTo 使用 Receiver 发送系统消息，超出单次上限时自动分批。
+func (o *Appmsg) SendSysMsgTo(r Receiver, toAllOnlyOnline *bool, title string, popDuration int, msg []model.MsgItem) error {
+	var toAll *model.ToAllInfo
+	if toAllOnlyOnline != nil {
+		toAll = &model.ToAllInfo{OnlyOnline: *toAllOnlyOnline}
+	}
+	return o.sendAppMsgBatches(r, func(toUser, toDept string) any {
+		return model.SysMsgMessage{
+			ToUser: toUser, ToDept: toDept, ToAll: toAll, MsgType: "sysMsg",
+			SysMsg: model.SysMsgMessageSys{Title: title, PopDuration: popDuration, Msg: msg},
+		}
+	})
 }
 
 /*
@@ -186,6 +299,7 @@ SendSmsMsg 发送短信消息（短信网关收到的手机回复的短信）
 	content: 消息内容，支持表情，最长不超过600个字符，超出部分将自动截取
 */
 func (o *Appmsg) SendSmsMsg(toUser string, toDept string, from string, content string) error {
+	content = truncateRunes(content, MaxAppMsgTextLen)
 	msg := model.SmsMessage{
 		ToUser:  toUser,
 		ToDept:  toDept,
@@ -195,9 +309,18 @@ func (o *Appmsg) SendSmsMsg(toUser string, toDept string, from string, content s
 			Content: content,
 		},
 	}
+	return o.sendAppMsg(toUser, toDept, msg)
+}
 
-	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
-	return err
+// SendSmsMsgTo 使用 Receiver 发送短信消息，超出单次上限时自动分批。
+func (o *Appmsg) SendSmsMsgTo(r Receiver, from string, content string) error {
+	content = truncateRunes(content, MaxAppMsgTextLen)
+	return o.sendAppMsgBatches(r, func(toUser, toDept string) any {
+		return model.SmsMessage{
+			ToUser: toUser, ToDept: toDept, MsgType: "sms",
+			Sms: model.SmsMessageSms{From: from, Content: content},
+		}
+	})
 }
 
 /*
@@ -217,6 +340,12 @@ SendMailMsg 发送邮件消息
 注意：请在有度管理后台—>企业应用—>企业邮—>其他邮箱页面中找到AppID和EncodingAESKey进行开发。
 */
 func (o *Appmsg) SendMailMsg(msg model.MailMessage) error {
+	if n := countTargets(msg.ToUser); n > MaxAppMsgUsers {
+		return fmt.Errorf("toUser 数量 %d 超过单次上限 %d，请分批发送", n, MaxAppMsgUsers)
+	}
+	if n := countTargets(msg.ToEmail); n > MaxAppMsgUsers {
+		return fmt.Errorf("toEmail 数量 %d 超过单次上限 %d，请分批发送", n, MaxAppMsgUsers)
+	}
 	msg.MsgType = "mail"
 
 	_, err := o.client().apiCall(o.context(), API_PATH_APP_MSG, msg)
