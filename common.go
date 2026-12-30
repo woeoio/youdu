@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+
 	"github.com/woeoio/youdu/model"
 )
 
@@ -24,6 +25,8 @@ const (
 	DefaultRateLimit = 5
 	// 默认速率限制的时间窗口：1秒
 	DefaultRateLimitWindow = time.Second
+	// 默认请求超时时间
+	DefaultTimeout = 30 * time.Second
 )
 
 // RetryConfig 重试配置
@@ -49,9 +52,13 @@ func isRetryableError(err error) bool {
 	if err == nil {
 		return false
 	}
+	// token 失效在 ApiRequest 内部单独处理一次，这里不重复重试
+	if apiErr, ok := AsAPIError(err); ok && apiErr.IsTokenInvalid() {
+		return false
+	}
 	errMsg := err.Error()
 
-	// 系统繁忙错误
+	// 系统繁忙/网络类错误
 	retryableErrors := []string{
 		"system busy",
 		"系统繁忙",
@@ -60,6 +67,8 @@ func isRetryableError(err error) bool {
 		"connection timed out",
 		"temporary failure",
 		"service unavailable",
+		"connection reset",
+		"eof",
 	}
 
 	for _, retryableErr := range retryableErrors {
@@ -73,14 +82,16 @@ func isRetryableError(err error) bool {
 
 // calculateRetryDelay 计算下一次重试的延迟时间（指数退避）
 func calculateRetryDelay(retryCount int, config RetryConfig) time.Duration {
-	// 指数退避: delay = initial * (2 ^ (retryCount - 1))
+	if retryCount < 1 {
+		retryCount = 1
+	}
 	delay := config.InitialRetryInterval * time.Duration(1<<uint(retryCount-1))
-
-	// 限制最大延迟
-	if delay > config.MaxRetryInterval {
+	if delay <= 0 {
+		delay = DefaultInitialRetryInterval
+	}
+	if config.MaxRetryInterval > 0 && delay > config.MaxRetryInterval {
 		delay = config.MaxRetryInterval
 	}
-
 	return delay
 }
 
@@ -98,25 +109,16 @@ func (o *tools) ApiRequestWithRetry(
 
 	for i := 0; i <= config.MaxRetries; i++ {
 		resp, err := o.ApiRequest(apiServer, buin, appId, encodedAesKey, apiPath, data)
-
-		// 如果成功，直接返回
 		if err == nil {
 			return resp, nil
 		}
-
 		lastErr = err
-
-		// 如果不是最后一次尝试，且错误可重试，则延迟后重试
 		if i < config.MaxRetries && config.EnableRetry && isRetryableError(err) {
-			delay := calculateRetryDelay(i+1, config)
-			time.Sleep(delay)
+			time.Sleep(calculateRetryDelay(i+1, config))
 			continue
 		}
-
-		// 不可重试的错误或已达到最大重试次数
 		break
 	}
-
 	return nil, lastErr
 }
 
@@ -143,59 +145,35 @@ func (o *tools) ApiRequestAsyncWithRetry(
 		for i := 0; i <= config.MaxRetries; i++ {
 			attemptCount++
 
-			// 检查上下文是否已取消
 			select {
 			case <-ctx.Done():
-				resultChan <- RetryResult{
-					Success:      false,
-					AttemptCount: attemptCount,
-					Err:          ctx.Err(),
-				}
+				resultChan <- RetryResult{Success: false, AttemptCount: attemptCount, Err: ctx.Err()}
 				return
 			default:
 			}
 
 			resp, lastErr = o.ApiRequest(apiServer, buin, appId, encodedAesKey, apiPath, data)
-
-			// 如果成功，返回结果
 			if lastErr == nil {
-				resultChan <- RetryResult{
-					Success:      true,
-					Data:         resp,
-					AttemptCount: attemptCount,
-					Err:          nil,
-				}
+				resultChan <- RetryResult{Success: true, Data: resp, AttemptCount: attemptCount}
 				return
 			}
 
-			// 如果不是最后一次尝试，且错误可重试，则延迟后重试
 			if i < config.MaxRetries && config.EnableRetry && isRetryableError(lastErr) {
 				delay := calculateRetryDelay(i+1, config)
-
+				timer := time.NewTimer(delay)
 				select {
-				case <-time.After(delay):
-					// 继续重试
+				case <-timer.C:
 				case <-ctx.Done():
-					resultChan <- RetryResult{
-						Success:      false,
-						AttemptCount: attemptCount,
-						Err:          ctx.Err(),
-					}
+					timer.Stop()
+					resultChan <- RetryResult{Success: false, AttemptCount: attemptCount, Err: ctx.Err()}
 					return
 				}
 				continue
 			}
-
-			// 不可重试的错误或已达到最大重试次数
 			break
 		}
 
-		resultChan <- RetryResult{
-			Success:      false,
-			Data:         nil,
-			AttemptCount: attemptCount,
-			Err:          lastErr,
-		}
+		resultChan <- RetryResult{Success: false, AttemptCount: attemptCount, Err: lastErr}
 	}()
 
 	return resultChan
@@ -203,51 +181,62 @@ func (o *tools) ApiRequestAsyncWithRetry(
 
 // RetryResult 重试结果
 type RetryResult struct {
-	Success      bool        // 是否成功
-	Data         []byte      // 响应数据
-	AttemptCount int         // 尝试次数
-	Err          error       // 错误信息
+	Success      bool   // 是否成功
+	Data         []byte // 响应数据
+	AttemptCount int    // 尝试次数
+	Err          error  // 错误信息
 }
 
 // RateLimiter 速率限制器，用于控制API调用频率
 type RateLimiter struct {
-	mu         sync.Mutex
-	tokens     chan struct{}
-	ticker     *time.Ticker
-	rate       int
-	window     time.Duration
+	mu        sync.Mutex
+	tokens    chan struct{}
+	ticker    *time.Ticker
+	rate      int
+	window    time.Duration
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 // NewRateLimiter 创建一个新的速率限制器
 // rate: 时间窗口内允许的最大请求数
 // window: 时间窗口长度
 func NewRateLimiter(rate int, window time.Duration) *RateLimiter {
+	if rate <= 0 {
+		rate = DefaultRateLimit
+	}
+	if window <= 0 {
+		window = DefaultRateLimitWindow
+	}
+	interval := window / time.Duration(rate)
+	if interval <= 0 {
+		interval = time.Nanosecond
+	}
 	rl := &RateLimiter{
 		rate:   rate,
 		window: window,
 		tokens: make(chan struct{}, rate),
-		ticker: time.NewTicker(window / time.Duration(rate)),
+		ticker: time.NewTicker(interval),
+		done:   make(chan struct{}),
 	}
-
-	// 预填充所有令牌
 	for i := 0; i < rate; i++ {
 		rl.tokens <- struct{}{}
 	}
-
-	// 启动令牌补充协程
 	go rl.refillTokens()
-
 	return rl
 }
 
 // refillTokens 定期补充令牌
 func (rl *RateLimiter) refillTokens() {
-	for range rl.ticker.C {
+	for {
 		select {
-		case rl.tokens <- struct{}{}:
-			// 成功补充令牌
-		default:
-			// 令牌桶已满，无需补充
+		case <-rl.done:
+			return
+		case <-rl.ticker.C:
+			select {
+			case rl.tokens <- struct{}{}:
+			default:
+			}
 		}
 	}
 }
@@ -255,6 +244,20 @@ func (rl *RateLimiter) refillTokens() {
 // Wait 等待获取令牌，阻塞直到有可用令牌
 func (rl *RateLimiter) Wait() {
 	<-rl.tokens
+}
+
+// WaitContext 等待获取令牌，支持 context 取消
+func (rl *RateLimiter) WaitContext(ctx context.Context) error {
+	if ctx == nil {
+		rl.Wait()
+		return nil
+	}
+	select {
+	case <-rl.tokens:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // TryWait 尝试获取令牌，不阻塞
@@ -267,9 +270,15 @@ func (rl *RateLimiter) TryWait() bool {
 	}
 }
 
-// Close 关闭速率限制器
+// Close 关闭速率限制器（幂等）
 func (rl *RateLimiter) Close() {
-	rl.ticker.Stop()
+	if rl == nil {
+		return
+	}
+	rl.closeOnce.Do(func() {
+		rl.ticker.Stop()
+		close(rl.done)
+	})
 }
 
 // DefaultRateLimiter 返回默认的速率限制器
@@ -286,136 +295,154 @@ var (
 func getHTTPClient() *http.Client {
 	httpClientOnce.Do(func() {
 		tr := &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-			// 连接池配置
-			MaxIdleConns:        100,              // 最大空闲连接数
-			MaxIdleConnsPerHost: 10,               // 每个主机的最大空闲连接数
-			IdleConnTimeout:     90 * time.Second, // 空闲连接超时时间
-			DisableKeepAlives:   false,            // 启用连接复用
+			TLSClientConfig:     &tls.Config{InsecureSkipVerify: true}, // 有度私有化部署普遍使用自签名证书
+			MaxIdleConns:        100,
+			MaxIdleConnsPerHost: 10,
+			IdleConnTimeout:     90 * time.Second,
+			DisableKeepAlives:   false,
 		}
 		httpClient = &http.Client{
 			Transport: tr,
-			Timeout:   30 * time.Second, // 请求超时时间
+			Timeout:   DefaultTimeout,
 		}
 	})
 	return httpClient
 }
 
-// YouduApiRequest 通用的有度API请求函数
+// ApiRequest 通用的有度API请求函数（兼容旧入口，内部使用全局状态）
 func (o *tools) ApiRequest(
 	apiServer string,
 	buin int,
 	appId string,
 	encodedAesKey string,
 	apiPath string,
-	data interface{}) ([]byte, error) {
+	data interface{},
+) ([]byte, error) {
 
-	// 应用全局速率限制
-	GetGlobalRateLimiter().Wait()
-
-	// 解码AES密钥
-	aesKey, err := Tools.DecodeAESKey(encodedAesKey)
+	// 解码AES密钥（失败时无需请求）
+	aesKey, err := o.DecodeAESKey(encodedAesKey)
 	if err != nil {
 		return nil, err
 	}
 
-	// 获取访问令牌
-	accessToken, err := Tools.GetAccessToken(apiServer, buin, appId, encodedAesKey)
-	if err != nil {
-		return nil, fmt.Errorf("获取access_token失败: %v", err)
-	}
+	var lastErr error
+	// token 失效（100001/100002）时清缓存重试一次
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := GetGlobalRateLimiter().WaitContext(context.Background()); err != nil {
+			return nil, err
+		}
 
-	// 如果 apiPath 包含 ? 就用 & 连接
-	var span string = "?"
+		accessToken, err := o.GetAccessToken(apiServer, buin, appId, encodedAesKey)
+		if err != nil {
+			return nil, fmt.Errorf("获取access_token失败: %w", err)
+		}
+
+		result, err := o.requestOnce(apiServer, apiPath, accessToken, buin, appId, aesKey, data)
+		if err != nil {
+			return nil, err
+		}
+
+		if result.ErrCode != 0 {
+			apiErr := &APIError{Op: strings.TrimPrefix(strings.SplitN(apiPath, "?", 2)[0], "/"), Code: result.ErrCode, Msg: result.ErrMsg}
+			if apiErr.IsTokenInvalid() && attempt == 0 {
+				invalidateAccessToken(apiServer, buin, appId)
+				lastErr = apiErr
+				continue
+			}
+			return nil, apiErr
+		}
+
+		if result.Encrypt != "" {
+			decrypt, err := o.AesDecrypt(result.Encrypt, aesKey, appId)
+			if err != nil {
+				return nil, fmt.Errorf("解密响应密文失败: %w", err)
+			}
+			return decrypt.Data, nil
+		}
+		return nil, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("请求失败")
+}
+
+// requestOnce 执行一次 API 请求并解析通用响应外层结构。
+func (o *tools) requestOnce(
+	apiServer, apiPath, accessToken string,
+	buin int,
+	appId string,
+	aesKey []byte,
+	data interface{},
+) (*model.UniApiResponse, error) {
+	span := "?"
 	if strings.Contains(apiPath, "?") {
 		span = "&"
 	}
-	// 使用全局复用的HTTP客户端
+	url := fmt.Sprintf("%s%s%saccessToken=%s", strings.TrimRight(apiServer, "/"), apiPath, span, accessToken)
 	client := getHTTPClient()
-	// 构造请求地址
-	url := fmt.Sprintf("%s%s%saccessToken=%s", apiServer, apiPath, span, accessToken)
+
 	var resp *http.Response
-	var respErr error
-	var postBody string
-	// 如果 data 是 nil 就用 GET 请求
+	var err error
 	if data == nil {
-		resp, respErr = client.Get(url)
-		postBody = fmt.Sprintf("GET %s", url)
+		req, reqErr := http.NewRequest(http.MethodGet, url, nil)
+		if reqErr != nil {
+			return nil, fmt.Errorf("构造请求失败: %w", reqErr)
+		}
+		resp, err = client.Do(req)
 	} else {
-		// 将消息转换为JSON
-		msgJSON, err := json.Marshal(data)
-		if err != nil {
-			return nil, fmt.Errorf("消息序列化失败: %v", err)
+		msgJSON, marshalErr := json.Marshal(data)
+		if marshalErr != nil {
+			return nil, fmt.Errorf("请求数据序列化失败: %w", marshalErr)
 		}
-
-		// 加密消息内容
-		encrypt, err := Tools.AesEncrypt(msgJSON, aesKey, appId)
-		if err != nil {
-			return nil, fmt.Errorf("加密消息内容失败: %v", err)
+		encrypt, encErr := o.AesEncrypt(msgJSON, aesKey, appId)
+		if encErr != nil {
+			return nil, fmt.Errorf("加密请求数据失败: %w", encErr)
 		}
-
-		// 构造请求体
-		reqBody := model.UniApiRequest{
-			Buin:    buin,
-			AppId:   appId,
-			Encrypt: encrypt,
+		reqBody, bodyErr := json.Marshal(model.UniApiRequest{Buin: buin, AppId: appId, Encrypt: encrypt})
+		if bodyErr != nil {
+			return nil, fmt.Errorf("请求数据序列化失败: %w", bodyErr)
 		}
-
-		reqData, err := json.Marshal(reqBody)
-		if err != nil {
-			return nil, fmt.Errorf("请求数据序列化失败: %v", err)
+		req, reqErr := http.NewRequest(http.MethodPost, url, strings.NewReader(string(reqBody)))
+		if reqErr != nil {
+			return nil, fmt.Errorf("构造请求失败: %w", reqErr)
 		}
-		resp, respErr = client.Post(
-			url,
-			"application/json",
-			strings.NewReader(string(reqData)),
-		)
-
-		//
-		postBody = fmt.Sprintf("%s | %s", string(reqData), string(msgJSON))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err = client.Do(req)
 	}
-	if respErr != nil {
-		return nil, fmt.Errorf("发送API请求失败: %v", respErr)
+	if err != nil {
+		return nil, fmt.Errorf("发送API请求失败: %w", err)
 	}
-	// 确保响应体被完全读取，即使出错也要读取，保证连接可以复用
-	defer func() {
-		if resp != nil {
-			io.Copy(io.Discard, resp.Body) // 读取并丢弃剩余数据
-			resp.Body.Close()
-		}
-	}()
+	defer drainAndClose(resp.Body)
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, fmt.Errorf("有度已返回：读取响应body失败: %v", err)
+		return nil, fmt.Errorf("读取响应body失败: %w", err)
 	}
-
-	// 记录原始响应体用于调试（仅在响应为空或解析失败时）
 	if len(body) == 0 {
-		// 响应体为空，但 HTTP 状态码是 200，可能是服务器返回空响应
-		// 这种情况下，认为操作成功
-		return nil, nil
+		return &model.UniApiResponse{}, nil
 	}
-
 	var result model.UniApiResponse
 	if err := json.Unmarshal(body, &result); err != nil {
-		return nil, fmt.Errorf("有度已返回：解析响应数据失败: %v | %s | %s", err, string(body), postBody)
+		// 不把请求体（含明文/密文）拼进错误，避免日志泄露
+		return nil, fmt.Errorf("解析响应数据失败（HTTP %d，body=%s）: %w", resp.StatusCode, truncateForLog(body, 256), err)
 	}
+	return &result, nil
+}
 
-	if result.ErrCode != 0 {
-		return nil, fmt.Errorf("有度已返回：API请求失败: %s | %s", result.ErrMsg, postBody)
+// drainAndClose 读尽并关闭响应体，保证连接可复用
+func drainAndClose(rc io.ReadCloser) {
+	if rc == nil {
+		return
 	}
-	// 判断是否有返回的密文字段
-	if result.Encrypt != "" {
-		// 解密返回的密文
-		decrypt, err := Tools.AesDecrypt(result.Encrypt, aesKey, appId)
-		if err != nil {
-			return nil, fmt.Errorf("有度已返回：解密返回的密文失败: %v", err)
-		}
-		// 返回解密后的数据
-		return decrypt.Data, nil
+	_, _ = io.Copy(io.Discard, rc)
+	_ = rc.Close()
+}
 
+// truncateForLog 截断错误日志中的响应片段，避免把大面积/敏感内容写入日志
+func truncateForLog(b []byte, n int) string {
+	if len(b) <= n {
+		return string(b)
 	}
-	// 如果没有密文，直接返回响应数据
-	return nil, nil
+	return string(b[:n]) + "...(truncated)"
 }

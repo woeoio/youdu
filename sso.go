@@ -106,6 +106,7 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 
 	// 使用全局复用的HTTP客户端
 	client := getHTTPClient()
+	GetGlobalRateLimiter().Wait()
 
 	// 发送POST请求
 	resp, err := client.Post(
@@ -146,12 +147,12 @@ func (o *Sso) GetLoginLink(userId string) (string, error) {
 		if err2 != nil {
 			return "", fmt.Errorf("读取响应数据失败：%s", err2.Error())
 		}
-		return "", fmt.Errorf("解析响应数据失败：%s, 返回数据：%s, 请求URL：%s, 请求体：%s", err.Error(), string(body), url, string(reqData))
+		return "", fmt.Errorf("解析响应数据失败：%s, 返回数据：%s, 请求URL：%s", err.Error(), string(body), url)
 	}
 
 	// 检查响应状态
 	if result.Status.Code != 0 {
-		return "", fmt.Errorf("获取Token失败：%s, 请求URL：%s, 请求体：%s", result.Status.Message, url, string(reqData))
+		return "", &APIError{Op: "cgi/auth/reverseLoginToken", Code: result.Status.Code, Msg: result.Status.Message}
 	}
 
 	return fmt.Sprintf("yd://login?action=reverseLogin&token=%s", result.Token), nil
@@ -174,6 +175,7 @@ func (o *Sso) GetUserInfoByToken(token string) (*UserInfo, error) {
 	url := fmt.Sprintf("%s/cgi/identify?token=%s", o.Server, token)
 
 	client := getHTTPClient()
+	GetGlobalRateLimiter().Wait()
 	resp, err := client.Get(url)
 	if err != nil {
 		return nil, fmt.Errorf("请求用户信息失败：%s", err.Error())
@@ -209,7 +211,7 @@ func (o *Sso) GetUserInfoByToken(token string) (*UserInfo, error) {
 	}
 
 	if result.Status.Code != 0 {
-		return nil, fmt.Errorf("获取用户信息失败：%s, 请求URL：%s", result.Status.Message, url)
+		return nil, &APIError{Op: "cgi/identify", Code: result.Status.Code, Msg: result.Status.Message}
 	}
 
 	return result.UserInfo, nil

@@ -64,6 +64,7 @@ func (o *Badge) Set(account string, count int, tip string) error {
 
 	// 构造请求URL
 	url := fmt.Sprintf("%s%s?accessToken=%s", o.Server, API_PATH_SET_NOTICE, accessToken)
+	GetGlobalRateLimiter().Wait()
 
 	// 发送请求
 	client := getHTTPClient()
@@ -89,7 +90,7 @@ func (o *Badge) Set(account string, count int, tip string) error {
 		return fmt.Errorf("解析响应数据失败: %v | %s", err, string(body))
 	}
 	if result.ErrCode != 0 {
-		return fmt.Errorf("设置角标失败: %s", result.ErrMsg)
+		return &APIError{Op: "cgi/set.ent.notice", Code: result.ErrCode, Msg: result.ErrMsg}
 	}
 
 	return nil

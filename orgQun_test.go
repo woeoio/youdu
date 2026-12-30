@@ -2,74 +2,65 @@ package youdu
 
 import (
 	"fmt"
+	"os"
+	"strconv"
 	"testing"
 )
 
+// TestGroupManagement 是对真实有度服务器的集成测试，默认跳过；
+// 仅当设置 YOUDU_TEST_SERVER、YOUDU_TEST_BUIN、YOUDU_TEST_APP_ID、YOUDU_TEST_AES_KEY 时运行。
+// 注意：该测试会创建并删除测试群，请勿指向生产环境。
 func TestGroupManagement(t *testing.T) {
-	// 初始化Org实例
-	org := Org{
-		Buin:          16119803,
-		Server:        "https://192.168.2.40:7443",
-		AppId:         "sysOrgAssistant",
-		EncodedAesKey: "+OdFq9XE88dqowIXmKWj7sebL9LxHCRPhHnO8GPo/jo=",
+	server := os.Getenv("YOUDU_TEST_SERVER")
+	appID := os.Getenv("YOUDU_TEST_APP_ID")
+	aesKey := os.Getenv("YOUDU_TEST_AES_KEY")
+	buinStr := os.Getenv("YOUDU_TEST_BUIN")
+	if server == "" || buinStr == "" || appID == "" || aesKey == "" {
+		t.Skip("未设置 YOUDU_TEST_* 环境变量，跳过真实服务器集成测试")
+	}
+	buin, err := strconv.Atoi(buinStr)
+	if err != nil {
+		t.Fatalf("YOUDU_TEST_BUIN 不是整数: %v", err)
 	}
 
-	// 测试创建群
-	groupName := "测试群"
-	groupId, err := org.GroupCreate(groupName)
+	org := Org{
+		Buin:          buin,
+		Server:        server,
+		AppId:         appID,
+		EncodedAesKey: aesKey,
+	}
+
+	groupId, err := org.GroupCreate("sdk-test-group")
 	if err != nil {
 		t.Fatalf("创建群失败: %v", err)
 	}
+	defer func() { _ = org.GroupDelete(groupId) }()
 	fmt.Printf("创建群成功，群ID: %s\n", groupId)
 
-	// 测试获取群信息
 	groupInfo, err := org.GroupInfoGet(groupId)
 	if err != nil {
 		t.Fatalf("获取群信息失败: %v", err)
 	}
 	fmt.Printf("群信息: %+v\n", groupInfo)
 
-	// 测试修改群名称
-	newGroupName := "新群名称"
-	err = org.GroupUpdate(groupId, newGroupName)
-	if err != nil {
+	if err := org.GroupUpdate(groupId, "sdk-test-group-renamed"); err != nil {
 		t.Fatalf("修改群名称失败: %v", err)
 	}
-	fmt.Println("修改群名称成功")
+	if err := org.GroupUpdate(groupId, "sdk-test-group"); err != nil {
+		t.Fatalf("恢复群名称失败: %v", err)
+	}
 
-	// 测试添加群成员
 	userList := []string{"test2", "test3"}
-	err = org.GroupAddMember(groupId, userList)
-	if err != nil {
+	if err := org.GroupAddMember(groupId, userList); err != nil {
 		t.Fatalf("添加群成员失败: %v", err)
 	}
-	fmt.Println("添加群成员成功")
-
-	// 测试查询用户是否为群成员
-	isMember, err := org.GroupIsMember(groupId, "test2")
-	if err != nil {
+	if _, err := org.GroupIsMember(groupId, "test2"); err != nil {
 		t.Fatalf("查询群成员失败: %v", err)
 	}
-	fmt.Printf("用户是否为群成员: %v\n", isMember)
-
-	// 测试获取群列表
-	groupList, err := org.GroupListGet("")
-	if err != nil {
+	if _, err := org.GroupListGet(""); err != nil {
 		t.Fatalf("获取群列表失败: %v", err)
 	}
-	fmt.Printf("群列表: %+v\n", groupList)
-
-	// 测试删除群成员
-	err = org.GroupDelMember(groupId, userList)
-	if err != nil {
+	if err := org.GroupDelMember(groupId, userList); err != nil {
 		t.Fatalf("删除群成员失败: %v", err)
 	}
-	fmt.Println("删除群成员成功")
-
-	// 测试删除群
-	err = org.GroupDelete(groupId)
-	if err != nil {
-		t.Fatalf("删除群失败: %v", err)
-	}
-	fmt.Println("删除群成功")
 }

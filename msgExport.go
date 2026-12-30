@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"github.com/woeoio/youdu/model"
 )
 
@@ -58,6 +59,7 @@ func (o *MsgExport) DownloadZip(fileId string) ([]byte, error) {
 	}
 
 	// 发送请求
+	GetGlobalRateLimiter().Wait()
 	client := getHTTPClient()
 	resp, err := client.Post(url, "application/json", bytes.NewReader(reqBodyJSON))
 	if err != nil {
@@ -72,11 +74,11 @@ func (o *MsgExport) DownloadZip(fileId string) ([]byte, error) {
 
 	// 检查是否有错误
 	contentType := resp.Header.Get("Content-Type")
-	if contentType == "application/json" {
+	if strings.HasPrefix(contentType, "application/json") {
 		body, _ := io.ReadAll(resp.Body)
 		var apiResp model.UniApiResponse
 		if err := json.Unmarshal(body, &apiResp); err == nil && apiResp.ErrCode != 0 {
-			return nil, fmt.Errorf("下载消息数据失败: %s", apiResp.ErrMsg)
+			return nil, &APIError{Op: "cgi/session/msg/download.zip", Code: apiResp.ErrCode, Msg: apiResp.ErrMsg}
 		}
 		return nil, fmt.Errorf("下载消息数据失败: 响应格式异常")
 	}

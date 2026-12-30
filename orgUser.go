@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 	"github.com/woeoio/youdu/model"
 )
@@ -308,52 +307,17 @@ func (c *Org) UserSave(user model.UserInfo) error {
 		return nil
 	}
 
-	// UserInfoGet 失败，无法确定用户是否存在
-	// 策略：先尝试更新，如果失败且是"用户不存在"，再创建
-	errMsg := ""
+	// UserInfoGet 失败：若明确是用户不存在则创建；否则如实返回查询错误（避免网络/权限问题被误判为创建或覆盖）
+	if err != nil && IsUserNotFound(err) {
+		if createErr := c.UserCreate(user); createErr != nil {
+			return fmt.Errorf("创建用户失败: %w", createErr)
+		}
+		return nil
+	}
 	if err != nil {
-		errMsg = err.Error()
+		return fmt.Errorf("查询用户[%s]资料失败: %w", user.UserId, err)
 	}
-
-	// 如果错误消息明确表示用户不存在，直接创建
-	if strings.Contains(errMsg, "用户不存在") ||
-		strings.Contains(errMsg, "userId not found") ||
-		strings.Contains(errMsg, "user not exist") ||
-		strings.Contains(errMsg, "user does not exist") ||  // 添加这个
-		strings.Contains(errMsg, "userId not exist") ||  // 添加这个
-		strings.Contains(errMsg, "账号不存在") {
-		// 明确的用户不存在错误，创建用户
-		if err := c.UserCreate(user); err != nil {
-			return fmt.Errorf("创建用户失败: %s", err.Error())
-		}
-		return nil
-	}
-
-	// 错误不明确（如解析错误、网络错误等），尝试直接更新
-	updateErr := c.UserUpdate(user)
-	if updateErr == nil {
-		// 更新成功，说明用户存在
-		if err := c.UserUpdateState(user.EnableState, user.UserId); err != nil {
-			// resState = "(状态未更新)"
-		}
-		return nil
-	}
-
-	// 更新失败，检查是否是"用户不存在"
-	updateErrMsg := updateErr.Error()
-	if strings.Contains(updateErrMsg, "userId not exist") ||
-		strings.Contains(updateErrMsg, "用户不存在") ||
-		strings.Contains(updateErrMsg, "user not exist") ||
-		strings.Contains(updateErrMsg, "user does not exist") {  // 添加这个
-		// 用户确实不存在，创建用户
-		if err := c.UserCreate(user); err != nil {
-			return fmt.Errorf("创建用户失败: %s", err.Error())
-		}
-		return nil
-	}
-
-	// 更新失败且不是"用户不存在"错误，可能是其他问题
-	return fmt.Errorf("保存用户失败（查询错误: %s，更新错误: %s）", errMsg, updateErrMsg)
+	return fmt.Errorf("保存用户[%s]失败: 未获取到用户资料", user.UserId)
 }
 
 // DeptClear 递归清空部门及其子部门下的所有成员，并删除部门

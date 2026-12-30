@@ -67,6 +67,7 @@ func (o *PopWindowMsg) Send(toUser string, toDept string, popWindow model.PopWin
 
 	// 构造请求URL（弹窗接口URL不带accessToken参数）
 	url := fmt.Sprintf("%s%s?accessToken=%s", o.Server, API_PATH_POP_WINDOW, accessToken)
+	GetGlobalRateLimiter().Wait()
 
 	// 发送请求
 	client := getHTTPClient()
@@ -92,7 +93,7 @@ func (o *PopWindowMsg) Send(toUser string, toDept string, popWindow model.PopWin
 		return fmt.Errorf("解析响应数据失败: %v | %s", err, string(body))
 	}
 	if result.ErrCode != 0 {
-		return fmt.Errorf("发送弹窗消息失败: %s", result.ErrMsg)
+		return &APIError{Op: "cgi/popwindow", Code: result.ErrCode, Msg: result.ErrMsg}
 	}
 
 	return nil

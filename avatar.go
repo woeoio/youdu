@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"strings"
 	"github.com/woeoio/youdu/model"
 )
 
@@ -57,6 +58,7 @@ func (o *Avatar) Set(userId string, fileData []byte) error {
 	writer.Close()
 
 	// 发送请求
+	GetGlobalRateLimiter().Wait()
 	client := getHTTPClient()
 	resp, err := client.Post(url, writer.FormDataContentType(), &buf)
 	if err != nil {
@@ -80,7 +82,7 @@ func (o *Avatar) Set(userId string, fileData []byte) error {
 			return fmt.Errorf("解析响应数据失败: %v", err)
 		}
 		if result.ErrCode != 0 {
-			return fmt.Errorf("设置用户头像失败: %s", result.ErrMsg)
+			return &APIError{Op: "cgi/avatar/set", Code: result.ErrCode, Msg: result.ErrMsg}
 		}
 	}
 
@@ -104,6 +106,7 @@ func (o *Avatar) Get(userId string, size int) ([]byte, error) {
 
 	url := fmt.Sprintf("%s%s?accessToken=%s&userId=%s&size=%d", o.Server, API_PATH_AVATAR_GET, accessToken, userId, size)
 
+	GetGlobalRateLimiter().Wait()
 	client := getHTTPClient()
 	resp, err := client.Get(url)
 	if err != nil {
@@ -118,11 +121,11 @@ func (o *Avatar) Get(userId string, size int) ([]byte, error) {
 
 	// 检查是否有错误（JSON响应表示错误）
 	contentType := resp.Header.Get("Content-Type")
-	if contentType == "application/json" {
+	if strings.HasPrefix(contentType, "application/json") {
 		body, _ := io.ReadAll(resp.Body)
 		var apiResp model.UniApiResponse
 		if err := json.Unmarshal(body, &apiResp); err == nil && apiResp.ErrCode != 0 {
-			return nil, fmt.Errorf("获取用户头像失败: %s", apiResp.ErrMsg)
+			return nil, &APIError{Op: "cgi/avatar/get", Code: apiResp.ErrCode, Msg: apiResp.ErrMsg}
 		}
 		return nil, fmt.Errorf("获取用户头像失败: 响应格式异常")
 	}

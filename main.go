@@ -145,8 +145,12 @@ func SetGlobalRateLimiter(rate int, window time.Duration) {
 	newLimiter := NewRateLimiter(rate, window)
 
 	rlMutex.Lock()
+	old := globalRateLimiter
 	globalRateLimiter = newLimiter
 	rlMutex.Unlock()
+	if old != nil {
+		old.Close()
+	}
 
 	// 确保已初始化
 	rlInitOnce.Do(func() {})

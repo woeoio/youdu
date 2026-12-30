@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"strings"
 	"github.com/woeoio/youdu/model"
 )
 
@@ -78,6 +79,7 @@ func (o *Media) Upload(mediaType string, mediaName string, fileData []byte) (str
 	writer.Close()
 
 	// 发送请求
+	GetGlobalRateLimiter().Wait()
 	client := getHTTPClient()
 	resp, err := client.Post(url, writer.FormDataContentType(), &buf)
 	if err != nil {
@@ -100,7 +102,7 @@ func (o *Media) Upload(mediaType string, mediaName string, fileData []byte) (str
 		return "", fmt.Errorf("解析响应数据失败: %v", err)
 	}
 	if result.ErrCode != 0 {
-		return "", fmt.Errorf("上传素材文件失败: %s", result.ErrMsg)
+		return "", &APIError{Op: "cgi/media/upload", Code: result.ErrCode, Msg: result.ErrMsg}
 	}
 
 	// 解密返回的密文
@@ -162,6 +164,7 @@ func (o *Media) Download(mediaId string) ([]byte, *model.MediaDownloadInfo, erro
 	}
 
 	// 发送请求
+	GetGlobalRateLimiter().Wait()
 	client := getHTTPClient()
 	resp, err := client.Post(url, "application/json", bytes.NewReader(reqBodyJSON))
 	if err != nil {
@@ -176,11 +179,11 @@ func (o *Media) Download(mediaId string) ([]byte, *model.MediaDownloadInfo, erro
 
 	// 检查是否有错误（JSON响应表示错误）
 	contentType := resp.Header.Get("Content-Type")
-	if contentType == "application/json" {
+	if strings.HasPrefix(contentType, "application/json") {
 		body, _ := io.ReadAll(resp.Body)
 		var apiResp model.UniApiResponse
 		if err := json.Unmarshal(body, &apiResp); err == nil && apiResp.ErrCode != 0 {
-			return nil, nil, fmt.Errorf("下载素材文件失败: %s", apiResp.ErrMsg)
+			return nil, nil, &APIError{Op: "cgi/media/get", Code: apiResp.ErrCode, Msg: apiResp.ErrMsg}
 		}
 		return nil, nil, fmt.Errorf("下载素材文件失败: 响应格式异常")
 	}

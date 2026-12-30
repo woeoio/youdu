@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"github.com/woeoio/youdu/model"
 )
 
@@ -362,14 +361,12 @@ func (c *Org) DepartmentSortUpdateAsync(ctx context.Context, data model.Departme
 /************************************************************/
 
 func (c *Org) DepartmentSave(dept model.DepartmentInfo) error {
-	// // 查询部门是否已经存在
 	_, err := c.DepartmentCreate(dept)
-	// 如果包含 the dept-id already exists 字符就调用更新接口
 	if err != nil {
-		if strings.Contains(err.Error(), "the dept-id already exists") {
-			err = c.DepartmentUpdate(dept)
-			// fmt.Println("更新部门资料成功")
+		if IsDeptExists(err) {
+			return c.DepartmentUpdate(dept)
 		}
+		return err
 	}
-	return err
+	return nil
 }
